@@ -92,14 +92,15 @@
 .settings-confirm.settings-confirm { width: min(420px, calc(100vw - 32px)); border-radius: 10px; padding: 24px; }
 .settings-confirm h2 { font-size: 19px; }
 .settings-confirm p { font-size: 16px; }
-@media (max-width: 640px) {
-  .settings-dialog.settings-dialog { width: calc(100vw - 20px); height: calc(100dvh - 24px); grid-template-columns: 58px minmax(0, 1fr); border-radius: 8px; }
-  .settings-sidebar { padding: 18px 6px; }
-  .settings-dialog .settings-title { margin: 4px 0 24px; font-size: 16px; text-align: center; }
-  .settings-nav { gap: 8px; }
-  .settings-nav-item { width: 44px; height: 42px; padding: 0; justify-content: center; }
-  .settings-nav-item > span, .settings-sidebar-version { display: none; }
-  .settings-panel-header { height: 66px; padding: 0 20px; }
+@media (max-width: 767px) {
+  .settings-dialog.settings-dialog { width: 100%; height: var(--app-height, 100dvh); top: 0; left: 0; transform: none; grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); border: 0; border-radius: 0; animation: none; padding-top: env(safe-area-inset-top); padding-bottom: env(safe-area-inset-bottom); }
+  .settings-sidebar { padding: 16px 0 0; border-right: 0; border-bottom: 1px solid hsl(var(--border)); }
+  .settings-dialog .settings-title { margin: 0 56px 14px 20px; font-size: 20px; }
+  .settings-nav { flex-direction: row; gap: 4px; overflow-x: auto; padding: 0 12px 10px; }
+  .settings-nav-item { width: auto; min-height: 44px; flex-shrink: 0; padding: 10px 12px; gap: 6px; }
+  .settings-nav-item svg { width: 16px; height: 16px; }
+  .settings-sidebar-version { display: none; }
+  .settings-panel-header { height: 60px; padding: 0 20px; }
   .settings-panel-header h2 { font-size: 18px; }
   .settings-scroll { padding: 0 20px 24px; }
   .settings-row { grid-template-columns: minmax(0, 1fr); gap: 9px; padding: 14px 0; }
@@ -108,4 +109,5 @@
   .settings-footer .settings-save-status { flex-basis: 100%; font-size: 12px; }
   .settings-info-row { grid-template-columns: minmax(0, 1fr); gap: 6px; }
   .settings-profile-heading { flex-direction: column; gap: 10px; }
+  .settings-dialog .settings-footer button, .settings-dialog .settings-input-action button, .settings-dialog .settings-profile-actions button { min-height: 44px; }
 }

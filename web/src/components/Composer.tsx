@@ -55,7 +55,7 @@ export function Composer({
   const modes = status?.permissions ?? []
 
   return (
-    <div className="px-6 pb-4 pt-2">
+    <div className="composer shrink-0 px-3 pb-4 pt-2 md:px-6">
       <form
         className="mx-auto w-full max-w-3xl"
         onSubmit={(event) => {
@@ -63,16 +63,16 @@ export function Composer({
           submit()
         }}
       >
-        <div className="rounded-3xl bg-background px-5 py-3.5 shadow-[0_2px_20px_rgba(0,0,0,0.08)]">
+        <div className="rounded-3xl bg-background px-3 py-3.5 shadow-[0_2px_20px_rgba(0,0,0,0.08)] md:px-5">
           <Textarea
             ref={inputRef}
             value={value}
             rows={1}
             disabled={busy}
-            placeholder={busy ? '模型正在处理，完成后再继续…' : '让 steward 做点什么…（Enter 发送，Shift + Enter 换行）'}
+            placeholder={busy ? '模型正在处理…' : '发送消息…'}
             onChange={(event) => onChange(event.target.value)}
             onKeyDown={(event) => {
-              if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) {
+              if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing && !window.matchMedia('(pointer: coarse)').matches) {
                 event.preventDefault()
                 submit()
               }
@@ -80,7 +80,7 @@ export function Composer({
             className="max-h-[220px] px-0 py-1 text-[19px]"
           />
 
-          <div className="mt-1.5 flex items-center gap-1.5">
+          <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
             <Select value={status?.permission} onValueChange={(value) => onPermission(value as PermissionMode)}>
               <SelectTrigger className="h-9 w-fit gap-1.5 rounded-full border-0 bg-secondary/70 px-3 text-[16px] font-medium text-muted-foreground hover:bg-secondary focus:ring-0">
                 <ShieldCheck className="h-4 w-4" />
@@ -97,6 +97,7 @@ export function Composer({
 
             <button
               type="button"
+              aria-pressed={showReasoning}
               onClick={() => onToggleReasoning(!showReasoning)}
               className={cn(
                 'flex h-9 items-center gap-1.5 rounded-full px-3 text-[16px] font-medium transition-colors',
@@ -112,7 +113,7 @@ export function Composer({
               type="submit"
               aria-label="发送"
               disabled={busy || !value.trim()}
-              className="ml-auto flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-primary text-primary-foreground transition-colors hover:bg-primary/90 disabled:bg-secondary disabled:text-muted-foreground"
+              className="ml-auto flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-primary text-primary-foreground transition-colors hover:bg-primary/90 disabled:bg-secondary disabled:text-muted-foreground"
             >
               <ArrowUp className="h-5 w-5" />
             </button>

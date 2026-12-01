@@ -42,7 +42,7 @@ export function Transcript({ blocks, showReasoning, busy, onDecide, onPick }: Pr
     <div
       ref={containerRef}
       onScroll={handleScroll}
-      className="flex-1 overflow-y-auto px-6 py-6"
+      className="transcript min-h-0 min-w-0 flex-1 overflow-y-auto px-3 py-4 md:px-6 md:py-6"
       aria-live="polite"
     >
       <div className="mx-auto flex w-full max-w-3xl flex-col gap-4">
@@ -75,7 +75,7 @@ export function Transcript({ blocks, showReasoning, busy, onDecide, onPick }: Pr
 
 function EmptyHint({ onPick }: { onPick: (text: string) => void }) {
   return (
-    <div className="rounded-xl border border-dashed border-border bg-secondary/40 px-7 py-6">
+    <div className="min-w-0 rounded-xl border border-dashed border-border bg-secondary/40 px-4 py-5 md:px-7 md:py-6">
       <h2 className="flex items-center gap-2 text-[22px] font-semibold text-foreground">
         <MessageSquarePlus className="h-5 w-5 text-info" />
         开始一段对话
@@ -85,7 +85,7 @@ function EmptyHint({ onPick }: { onPick: (text: string) => void }) {
       </p>
       <div className="mt-4 flex flex-wrap gap-2">
         {SUGGESTIONS.map((text) => (
-          <Button key={text} variant="outline" size="sm" onClick={() => onPick(text)}>
+          <Button key={text} variant="outline" size="sm" className="h-auto min-h-11 max-w-full whitespace-normal text-left" onClick={() => onPick(text)}>
             {text}
           </Button>
         ))}

@@ -1,4 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
+import { LogOut, Menu, SquarePen } from 'lucide-react'
+import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog'
 import { api, type ScheduledTask, type ScheduledTaskCreate, type ScheduledTaskUpdate } from '@/lib/api'
 import { useSteward } from '@/hooks/useSteward'
 import { SessionSidebar } from '@/components/SessionSidebar'
@@ -15,12 +17,29 @@ import type { ApprovalDecision } from '@/components/ApprovalCard'
 export default function App() {
   const steward = useSteward()
   const [draft, setDraft] = useState('')
+  const [navigationOpen, setNavigationOpen] = useState(false)
   const [activeView, setActiveView] = useState<'chat' | 'logs'>('chat')
   const [showReasoning, setShowReasoning] = useState(false)
   const [settingsOpen, setSettingsOpen] = useState(false)
   const [scheduledTasksOpen, setScheduledTasksOpen] = useState(false)
   const [scheduledTasks, setScheduledTasks] = useState<ScheduledTask[]>([])
   const [runningTasks, setRunningTasks] = useState<string[]>([])
+
+  useEffect(() => {
+    const viewport = window.visualViewport
+    if (!viewport) return
+    const resize = () => {
+      // Ignore pinch zoom so magnification remains under the user's control.
+      if (viewport.scale !== 1) return
+      document.documentElement.style.setProperty('--app-height', String(viewport.height) + 'px')
+    }
+    resize()
+    viewport.addEventListener('resize', resize)
+    return () => {
+      viewport.removeEventListener('resize', resize)
+      document.documentElement.style.removeProperty('--app-height')
+    }
+  }, [])
 
   useEffect(() => {
     const stored = localStorage.getItem('steward.reasoning')
@@ -80,11 +99,13 @@ export default function App() {
   }
 
   const handleNewSession = () => {
+    setNavigationOpen(false)
     setActiveView('chat')
     void steward.newSession()
   }
 
   const handleSelectSession = (id: string) => {
+    setNavigationOpen(false)
     setActiveView('chat')
     void steward.selectSession(id)
   }
@@ -93,28 +114,55 @@ export default function App() {
     return <LoginView onLogin={steward.login} />
   }
 
-  return (
-    <div className="flex h-full min-h-0 flex-col bg-background">
-      <div className="flex flex-1 min-h-0">
-        <SessionSidebar
+  const sidebar = (
+    <SessionSidebar
           sessions={steward.sessions}
           session={steward.session}
           activeView={activeView}
           onNew={handleNewSession}
           onSelect={handleSelectSession}
-          onToggleLogs={() => setActiveView((current) => current === 'logs' ? 'chat' : 'logs')}
-          onOpenSettings={() => setSettingsOpen(true)}
-          onOpenScheduledTasks={() => setScheduledTasksOpen(true)}
+          onToggleLogs={() => { setNavigationOpen(false); setActiveView((current) => current === 'logs' ? 'chat' : 'logs') }}
+          onOpenSettings={() => { setNavigationOpen(false); setSettingsOpen(true) }}
+          onOpenScheduledTasks={() => { setNavigationOpen(false); setScheduledTasksOpen(true) }}
         />
+  )
+
+  return (
+    <div className="app-shell flex min-h-0 flex-col bg-background">
+      <header className="mobile-navigation flex shrink-0 items-center gap-3 border-b px-3 md:hidden">
+        <button type="button" aria-label="打开导航" aria-haspopup="dialog" aria-expanded={navigationOpen} onClick={() => setNavigationOpen(true)} className="flex h-11 w-11 items-center justify-center rounded-md hover:bg-secondary">
+          <Menu className="h-5 w-5" />
+        </button>
+        <div className="min-w-0 flex-1">
+          <span className="block text-[20px] font-semibold leading-tight">steward</span>
+          <span className="block truncate text-[13px] text-muted-foreground">{activeView === 'logs' ? '运行日志' : steward.session ?? '新对话'}</span>
+        </div>
+        <button type="button" aria-label="新对话" title="新对话" onClick={handleNewSession} className="flex h-11 w-11 shrink-0 items-center justify-center rounded-md hover:bg-secondary">
+          <SquarePen className="h-5 w-5" />
+        </button>
+        <button type="button" aria-label="退出登录" title="退出登录" onClick={steward.logout} className="flex h-11 w-11 shrink-0 items-center justify-center rounded-md text-muted-foreground hover:bg-secondary">
+          <LogOut className="h-5 w-5" />
+        </button>
+      </header>
+      <div className="flex flex-1 min-h-0">
+        <div className="hidden shrink-0 md:flex">{sidebar}</div>
+        <Dialog open={navigationOpen} onOpenChange={setNavigationOpen}>
+          <DialogContent className="navigation-drawer" aria-describedby={undefined}>
+            <DialogTitle className="sr-only">导航</DialogTitle>
+            {sidebar}
+          </DialogContent>
+        </Dialog>
         <main className="flex min-w-0 flex-1 flex-col min-h-0">
           {activeView === 'logs' ? (
             <LogsView onJumpToSession={handleSelectSession} onNote={steward.setNote} />
           ) : (
             <>
+          <div className="hidden md:block">
           <TopBar
             session={steward.session}
             onLogout={steward.logout}
           />
+          </div>
           <Transcript
             blocks={steward.blocks}
             showReasoning={showReasoning}

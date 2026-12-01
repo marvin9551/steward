@@ -111,7 +111,7 @@ export function ScheduledTasksDialog({
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="flex max-h-[85vh] max-w-4xl flex-col">
         <DialogHeader>
-          <div className="flex items-start gap-3">
+          <div className="flex items-start gap-3 pr-6">
             <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-secondary">
               <Calendar className="h-5 w-5 text-foreground" />
             </div>
@@ -295,7 +295,7 @@ function TaskCard({
         isRunning ? 'border-info bg-info-soft/20' : ''
       }`}
     >
-      <div className="flex items-start justify-between gap-3">
+      <div className="task-card-layout flex items-start justify-between gap-3">
         <div className="min-w-0 flex-1">
           <div className="flex items-center gap-2">
             <h3 className="truncate text-[18px] font-semibold text-foreground">{task.name}</h3>
@@ -330,7 +330,7 @@ function TaskCard({
           <p className="mt-2 line-clamp-2 text-[15px] text-foreground/80">{task.prompt}</p>
         </div>
 
-        <div className="flex flex-col gap-2">
+        <div className="task-card-actions flex flex-col gap-2">
           <Button size="sm" variant="outline" onClick={onEdit} disabled={busy}>
             编辑
           </Button>

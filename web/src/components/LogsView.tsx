@@ -191,7 +191,7 @@ export function LogsView({ initialSessionFilter = '', onJumpToSession, onNote }:
   const hasFilters = Boolean(category || level || sessionFilter.trim() || searchInput.trim())
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col overflow-hidden bg-background">
+    <div className="logs-view flex min-h-0 flex-1 flex-col overflow-hidden bg-background">
       {/* Header Bar */}
       <div className="flex flex-wrap items-center justify-between gap-4 border-b border-border/70 px-7 py-3.5">
         <div className="flex items-center gap-3">

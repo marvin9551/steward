@@ -63,6 +63,8 @@
     font-family: theme('fontFamily.sans');
     font-size: 18px;
     margin: 0;
+    overscroll-behavior: none;
+    -webkit-text-size-adjust: 100%;
   }
 
   ::-webkit-scrollbar {
@@ -77,6 +79,44 @@
   ::-webkit-scrollbar-track {
     background: transparent;
   }
+}
+
+.app-shell { height: var(--app-height, 100dvh); overflow: hidden; padding-left: env(safe-area-inset-left); padding-right: env(safe-area-inset-right); }
+.mobile-navigation { padding-top: env(safe-area-inset-top); }
+.composer { padding-bottom: max(12px, env(safe-area-inset-bottom)); }
+.transcript { overflow-wrap: anywhere; }
+.md { min-width: 0; }
+.md pre { max-width: 100%; overflow-x: auto; overflow-wrap: normal; }
+.md table { display: block; max-width: 100%; overflow-x: auto; }
+.md img { max-width: 100%; height: auto; }
+.navigation-drawer.navigation-drawer {
+  top: 0; left: 0; transform: none; width: min(320px, calc(100vw - 48px));
+  height: var(--app-height, 100dvh); max-width: none; padding: 0; gap: 0;
+  border-radius: 0; overflow: hidden; animation: none;
+}
+.navigation-drawer aside { width: 100%; min-height: 0; padding-top: max(24px, env(safe-area-inset-top)); padding-bottom: max(20px, env(safe-area-inset-bottom)); }
+.navigation-drawer button { min-height: 44px; }
+
+@media (max-width: 767px) {
+  [data-dialog-content]:not(.navigation-drawer):not(.settings-dialog) {
+    width: calc(100vw - 24px); max-height: calc(var(--app-height, 100dvh) - 24px);
+    top: calc(var(--app-height, 100dvh) / 2); padding: 20px; overflow-y: auto;
+  }
+  [data-dialog-content] > button:last-child { display: flex; width: 44px; height: 44px; top: 4px; right: 4px; align-items: center; justify-content: center; }
+  .composer textarea { max-height: min(160px, 25dvh) !important; }
+  .composer [role=combobox], .composer button { min-height: 44px; }
+  .composer [role=combobox] { max-width: calc(100% - 52px); }
+  .composer [role=combobox] > span { overflow: hidden; text-overflow: ellipsis; }
+  .composer form > div:last-child { font-size: 14px; overflow-wrap: anywhere; }
+  .logs-view > div { padding-left: 16px; padding-right: 16px; }
+  .logs-view { overflow-y: auto; }
+  .logs-view > div { flex-shrink: 0; }
+  .logs-view > div:last-child { min-height: 160px; overflow-y: visible; }
+  .logs-view input { font-size: 16px; }
+  .logs-view [role=button] > .font-mono, .logs-view [role=button] > button { max-width: 100%; overflow-wrap: anywhere; white-space: normal; }
+  .task-card-layout { flex-direction: column; }
+  .task-card-actions { flex-direction: row; flex-wrap: wrap; }
+  .task-card-actions button { min-height: 44px; }
 }
 
 @layer components {
