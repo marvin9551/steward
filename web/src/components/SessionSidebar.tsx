@@ -1,4 +1,4 @@
-import { Calendar, MessageSquare, Plus, Settings2 } from 'lucide-react'
+import { Calendar, MessageSquare, Plus, ScrollText, Settings2 } from 'lucide-react'
 
 import { Button } from '@/components/ui/button'
 import type { SessionRow } from '@/lib/api'
@@ -8,8 +8,10 @@ import { cn } from '@/lib/utils'
 interface Props {
   sessions: SessionRow[]
   session: string | null
+  activeView: 'chat' | 'logs'
   onNew: () => void
   onSelect: (id: string) => void
+  onToggleLogs: () => void
   onOpenSettings: () => void
   onOpenScheduledTasks: () => void
 }
@@ -17,8 +19,10 @@ interface Props {
 export function SessionSidebar({
   sessions,
   session,
+  activeView,
   onNew,
   onSelect,
+  onToggleLogs,
   onOpenSettings,
   onOpenScheduledTasks,
 }: Props) {
@@ -40,53 +44,69 @@ export function SessionSidebar({
         {sessions.length === 0 ? (
           <p className="px-2 py-3 text-[16px] text-muted-foreground">还没有会话</p>
         ) : (
-          sessions.map((item) => (
-            <button
-              key={item.session_id}
-              type="button"
-              onClick={() => onSelect(item.session_id)}
-              className={cn(
-                'w-full rounded-xl border border-transparent px-3 py-2 text-left transition-colors',
-                item.session_id === session
-                  ? 'border-border bg-background shadow-sm'
-                  : 'hover:bg-secondary/80',
-              )}
-            >
-              <span
+          sessions.map((item) => {
+            const selected = activeView === 'chat' && item.session_id === session
+            return (
+              <button
+                key={item.session_id}
+                type="button"
+                onClick={() => onSelect(item.session_id)}
                 className={cn(
-                  'block truncate font-mono text-[16px] text-foreground',
-                  item.session_id === session && 'font-semibold',
+                  'w-full rounded-xl border border-transparent px-3 py-2 text-left transition-colors',
+                  selected
+                    ? 'border-border bg-background shadow-sm'
+                    : 'hover:bg-secondary/80',
                 )}
               >
-                {item.session_id}
-              </span>
-              <span className="flex items-center gap-1.5 truncate text-[15px] text-muted-foreground">
-                <MessageSquare className="h-3.5 w-3.5 shrink-0" />
-                {item.messages} 条 · {relativeTime(item.updated_at)}
-                {item.preview ? ` · ${item.preview}` : ''}
-              </span>
-            </button>
-          ))
+                <span
+                  className={cn(
+                    'block truncate font-mono text-[16px] text-foreground',
+                    selected && 'font-semibold',
+                  )}
+                >
+                  {item.session_id}
+                </span>
+                <span className="flex items-center gap-1.5 truncate text-[15px] text-muted-foreground">
+                  <MessageSquare className="h-3.5 w-3.5 shrink-0" />
+                  {item.messages} 条 · {relativeTime(item.updated_at)}
+                  {item.preview ? ` · ${item.preview}` : ''}
+                </span>
+              </button>
+            )
+          })
         )}
       </div>
 
-      <Button
-        variant="ghost"
-        className="w-full justify-start text-muted-foreground hover:text-foreground"
-        onClick={onOpenScheduledTasks}
-      >
-        <Calendar className="mr-2 h-4 w-4" />
-        定时任务
-      </Button>
+      <div className="flex flex-col gap-1 border-t border-border/60 pt-3">
+        <Button
+          variant="ghost"
+          className="w-full justify-start rounded-xl text-muted-foreground hover:text-foreground"
+          onClick={onOpenScheduledTasks}
+        >
+          <Calendar className="h-4 w-4" />
+          定时任务
+        </Button>
+        <Button
+          variant="ghost"
+          className={cn(
+            'w-full justify-start rounded-xl text-muted-foreground hover:text-foreground',
+            activeView === 'logs' && 'bg-background font-semibold text-foreground shadow-sm',
+          )}
+          onClick={onToggleLogs}
+        >
+          <ScrollText className="h-4 w-4" />
+          日志
+        </Button>
 
-      <Button
-        variant="ghost"
-        className="w-full justify-start text-muted-foreground hover:text-foreground"
-        onClick={onOpenSettings}
-      >
-        <Settings2 className="mr-2 h-4 w-4" />
-        设置
-      </Button>
+        <Button
+          variant="ghost"
+          className="w-full justify-start rounded-xl text-muted-foreground hover:text-foreground"
+          onClick={onOpenSettings}
+        >
+          <Settings2 className="h-4 w-4" />
+          设置
+        </Button>
+      </div>
     </aside>
   )
 }

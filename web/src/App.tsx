@@ -8,12 +8,14 @@ import { Composer } from '@/components/Composer'
 import { TopBar } from '@/components/TopBar'
 import { Transcript } from '@/components/Transcript'
 import { LoginView } from '@/components/LoginView'
+import { LogsView } from '@/components/LogsView'
 import type { Block } from '@/lib/blocks'
 import type { ApprovalDecision } from '@/components/ApprovalCard'
 
 export default function App() {
   const steward = useSteward()
   const [draft, setDraft] = useState('')
+  const [activeView, setActiveView] = useState<'chat' | 'logs'>('chat')
   const [showReasoning, setShowReasoning] = useState(false)
   const [settingsOpen, setSettingsOpen] = useState(false)
   const [scheduledTasksOpen, setScheduledTasksOpen] = useState(false)
@@ -77,6 +79,16 @@ export default function App() {
     await api.runScheduledTask(id)
   }
 
+  const handleNewSession = () => {
+    setActiveView('chat')
+    void steward.newSession()
+  }
+
+  const handleSelectSession = (id: string) => {
+    setActiveView('chat')
+    void steward.selectSession(id)
+  }
+
   if (steward.user === null) {
     return <LoginView onLogin={steward.login} />
   }
@@ -87,12 +99,18 @@ export default function App() {
         <SessionSidebar
           sessions={steward.sessions}
           session={steward.session}
-          onNew={steward.newSession}
-          onSelect={steward.selectSession}
+          activeView={activeView}
+          onNew={handleNewSession}
+          onSelect={handleSelectSession}
+          onToggleLogs={() => setActiveView((current) => current === 'logs' ? 'chat' : 'logs')}
           onOpenSettings={() => setSettingsOpen(true)}
           onOpenScheduledTasks={() => setScheduledTasksOpen(true)}
         />
-        <main className="flex flex-1 flex-col min-h-0">
+        <main className="flex min-w-0 flex-1 flex-col min-h-0">
+          {activeView === 'logs' ? (
+            <LogsView onJumpToSession={handleSelectSession} onNote={steward.setNote} />
+          ) : (
+            <>
           <TopBar
             session={steward.session}
             onLogout={steward.logout}
@@ -116,6 +134,8 @@ export default function App() {
             onToggleReasoning={toggleReasoning}
             onPermission={steward.setPermission}
           />
+            </>
+          )}
         </main>
       </div>
       <SettingsDialog
