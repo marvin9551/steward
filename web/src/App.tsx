@@ -1,20 +1,24 @@
-import { useEffect, useState } from 'react'
-
-import { Composer } from '@/components/Composer'
-import { LoginView } from '@/components/LoginView'
+import { useCallback, useEffect, useState } from 'react'
+import { api, type ScheduledTask, type ScheduledTaskCreate, type ScheduledTaskUpdate } from '@/lib/api'
+import { useSteward } from '@/hooks/useSteward'
 import { SessionSidebar } from '@/components/SessionSidebar'
 import { SettingsDialog } from '@/components/SettingsDialog'
+import { ScheduledTasksDialog } from '@/components/ScheduledTasksDialog'
+import { Composer } from '@/components/Composer'
 import { TopBar } from '@/components/TopBar'
 import { Transcript } from '@/components/Transcript'
-import type { ApprovalDecision } from '@/components/ApprovalCard'
-import { useSteward } from '@/hooks/useSteward'
+import { LoginView } from '@/components/LoginView'
 import type { Block } from '@/lib/blocks'
+import type { ApprovalDecision } from '@/components/ApprovalCard'
 
 export default function App() {
   const steward = useSteward()
   const [draft, setDraft] = useState('')
   const [showReasoning, setShowReasoning] = useState(false)
   const [settingsOpen, setSettingsOpen] = useState(false)
+  const [scheduledTasksOpen, setScheduledTasksOpen] = useState(false)
+  const [scheduledTasks, setScheduledTasks] = useState<ScheduledTask[]>([])
+  const [runningTasks, setRunningTasks] = useState<string[]>([])
 
   useEffect(() => {
     const stored = localStorage.getItem('steward.reasoning')
@@ -47,65 +51,103 @@ export default function App() {
     setDraft(text)
   }
 
+  const loadScheduledTasks = useCallback(async () => {
+    try {
+      const response = await api.scheduledTasks()
+      setScheduledTasks(response.tasks)
+      setRunningTasks(response.running)
+    } catch (error) {
+      console.error('Failed to load scheduled tasks:', error)
+    }
+  }, [])
+
+  const createScheduledTask = async (task: ScheduledTaskCreate) => {
+    await api.createScheduledTask(task)
+  }
+
+  const updateScheduledTask = async (id: string, updates: ScheduledTaskUpdate) => {
+    await api.updateScheduledTask(id, updates)
+  }
+
+  const deleteScheduledTask = async (id: string) => {
+    await api.deleteScheduledTask(id)
+  }
+
+  const runScheduledTask = async (id: string) => {
+    await api.runScheduledTask(id)
+  }
+
+  if (steward.user === null) {
+    return <LoginView onLogin={steward.login} />
+  }
+
   return (
-    <div className="flex h-full min-h-0 overflow-hidden bg-surface text-foreground">
-      {steward.user === null ? (
-        <LoginView onLogin={steward.login} />
-      ) : (
-        <>
-          <SessionSidebar
-            sessions={steward.sessions}
+    <div className="flex h-full min-h-0 flex-col bg-background">
+      <div className="flex flex-1 min-h-0">
+        <SessionSidebar
+          sessions={steward.sessions}
+          session={steward.session}
+          onNew={steward.newSession}
+          onSelect={steward.selectSession}
+          onOpenSettings={() => setSettingsOpen(true)}
+          onOpenScheduledTasks={() => setScheduledTasksOpen(true)}
+        />
+        <main className="flex flex-1 flex-col min-h-0">
+          <TopBar
             session={steward.session}
-            onNew={steward.newSession}
-            onSelect={steward.selectSession}
-            onOpenSettings={() => setSettingsOpen(true)}
+            onLogout={steward.logout}
           />
-
-          <main className="flex min-w-0 flex-1 flex-col bg-background">
-            <TopBar session={steward.session} onLogout={steward.logout} />
-
-            <Transcript
-              blocks={steward.blocks}
-              showReasoning={showReasoning}
-              busy={steward.busy}
-              onDecide={handleDecide}
-              onPick={pickSuggestion}
-            />
-
-            <Composer
-              value={draft}
-              busy={steward.busy}
-              connected={steward.connected}
-              note={steward.note}
-              status={steward.status}
-              showReasoning={showReasoning}
-              onToggleReasoning={toggleReasoning}
-              onPermission={steward.setPermission}
-              onChange={setDraft}
-              onSend={handleSend}
-            />
-          </main>
-
-          <SettingsDialog
-            open={settingsOpen}
-            onOpenChange={setSettingsOpen}
-            provider={steward.provider}
-            profiles={steward.profiles}
-            user={steward.user}
+          <Transcript
+            blocks={steward.blocks}
+            showReasoning={showReasoning}
+            busy={steward.busy}
+            onDecide={handleDecide}
+            onPick={pickSuggestion}
+          />
+          <Composer
+            value={draft}
+            onChange={setDraft}
+            onSend={handleSend}
+            busy={steward.busy}
+            connected={steward.connected}
+            note={steward.note}
             status={steward.status}
-            feishu={steward.feishu}
-            onSave={steward.saveProvider}
-            onTest={steward.testProvider}
-            onSyncModels={steward.syncModels}
-            onSaveProfile={steward.saveProfile}
-            onApplyProfile={steward.applyProfile}
-            onDeleteProfile={steward.deleteProfile}
-            onChangePassword={steward.changePassword}
-            onSaveFeishu={steward.saveFeishu}
-            onNote={steward.setNote}
+            showReasoning={showReasoning}
+            onToggleReasoning={toggleReasoning}
+            onPermission={steward.setPermission}
           />
-        </>
-      )}
+        </main>
+      </div>
+      <SettingsDialog
+        open={settingsOpen}
+        onOpenChange={setSettingsOpen}
+        provider={steward.provider}
+        profiles={steward.profiles}
+        user={steward.user}
+        status={steward.status}
+        feishu={steward.feishu}
+        onSave={steward.saveProvider}
+        onTest={steward.testProvider}
+        onSyncModels={steward.syncModels}
+        onSaveProfile={steward.saveProfile}
+        onApplyProfile={steward.applyProfile}
+        onDeleteProfile={steward.deleteProfile}
+        onChangePassword={steward.changePassword}
+        onSaveFeishu={steward.saveFeishu}
+        onNote={steward.setNote}
+      />
+      <ScheduledTasksDialog
+        open={scheduledTasksOpen}
+        onOpenChange={setScheduledTasksOpen}
+        tasks={scheduledTasks}
+        running={runningTasks}
+        onCreate={createScheduledTask}
+        onUpdate={updateScheduledTask}
+        onDelete={deleteScheduledTask}
+        onRun={runScheduledTask}
+        onRefresh={loadScheduledTasks}
+        onNote={steward.setNote}
+      />
     </div>
   )
 }

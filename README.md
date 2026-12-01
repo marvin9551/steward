@@ -99,6 +99,22 @@ make web      # cd web && npm ci && npm run build -> steward/web/static
 make web-dev  # Vite dev server on :5173, proxying /api to :8765
 ```
 
+### OpenAI-Compatible Providers
+
+In Settings → Provider, select the custom OpenAI-compatible option and enter the provider's Base URL, API key, and model ID. Both `https://gateway.example/v1` and the full `https://gateway.example/v1/chat/completions` URL are accepted; custom gateway path prefixes are preserved.
+
+Sync models to pick an ID, or enter it manually when the provider does not expose a model-list endpoint. Test Connection uses the current form without saving or changing the active configuration. Save after testing, optionally keeping the configuration as a named provider profile.
+
+The supported protocol is Chat Completions, including streamed output, tool calls, and gateways returning ordinary JSON completions. Agent tools require a model supporting `tools`. Responses-only and native Anthropic endpoints require a Chat Completions compatibility endpoint.
+
+## Scheduled Tasks
+
+Open scheduled tasks from the sidebar to create, edit, enable, disable, delete, or run a task immediately. Five-field cron expressions use the server's local timezone: `0 9 * * *` runs daily at 09:00. Sunday accepts `0` or `7`; when both day-of-month and weekday are restricted, either can match.
+
+Tasks persist in SQLite and are checked every 30 seconds while the web service runs. Each execution creates a separate conversation available in the session list. Executions of the same task never overlap; occurrences during a running execution are skipped. Failures wait for the next scheduled occurrence. Editing a schedule or re-enabling a task computes its next occurrence from the current time.
+
+Tasks inherit the current provider, permissions, and execution budgets. No approval handler is attached to unattended work, so tools requiring approval are refused unless automatic approval is configured; read-only mode continues to deny writes and shell commands. `POST /api/scheduled-tasks/{task_id}/run` returns the new session ID immediately and responds with `409` if that task is already running.
+
 ## Configuration
 
 Everything the page can edit lives in the `settings` table inside

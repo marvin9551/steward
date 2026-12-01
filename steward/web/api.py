@@ -101,6 +101,19 @@ class PasswordChange(BaseModel):
     new_password: str
 
 
+class ScheduledTaskCreate(BaseModel):
+    name: str
+    cron: str
+    prompt: str
+
+
+class ScheduledTaskUpdate(BaseModel):
+    name: str | None = None
+    cron: str | None = None
+    prompt: str | None = None
+    enabled: bool | None = None
+
+
 class FeishuChannelUpdate(BaseModel):
     app_id: str
     app_secret: str
@@ -310,8 +323,10 @@ def create_app(
             raise HTTPException(400, str(exc)) from None
 
     @app.post("/api/provider/test")
-    async def test_provider(service: WebService = ServiceDep, user: str = UserDep) -> dict[str, Any]:
-        return await service.probe_provider()
+    async def test_provider(
+        body: ProviderUpdate | None = None, service: WebService = ServiceDep, user: str = UserDep
+    ) -> dict[str, Any]:
+        return await service.probe_provider(body.model_dump(exclude_none=True) if body else None)
 
     @app.post("/api/models")
     async def models(
@@ -354,6 +369,68 @@ def create_app(
             return service.delete_profile(name)
         except KeyError:
             raise HTTPException(404, f"no such profile: {name}") from None
+
+
+    # -- scheduled tasks ----------------------------------------------
+
+    @app.get("/api/scheduled-tasks")
+    async def list_scheduled_tasks(
+        service: WebService = ServiceDep, user: str = UserDep
+    ) -> dict[str, Any]:
+        return service.scheduled_tasks()
+
+    @app.post("/api/scheduled-tasks")
+    async def create_scheduled_task(
+        body: ScheduledTaskCreate, service: WebService = ServiceDep, user: str = UserDep
+    ) -> dict[str, Any]:
+        try:
+            task = service.create_scheduled_task(body.name.strip(), body.cron.strip(), body.prompt.strip())
+        except ValueError as exc:
+            raise HTTPException(400, str(exc)) from None
+        return task
+
+    @app.put("/api/scheduled-tasks/{task_id}")
+    async def update_scheduled_task(
+        task_id: str,
+        body: ScheduledTaskUpdate,
+        service: WebService = ServiceDep,
+        user: str = UserDep,
+    ) -> dict[str, Any]:
+        updates: dict[str, Any] = {}
+        if body.name is not None:
+            updates["name"] = body.name.strip()
+        if body.cron is not None:
+            updates["cron"] = body.cron.strip()
+        if body.prompt is not None:
+            updates["prompt"] = body.prompt.strip()
+        if body.enabled is not None:
+            updates["enabled"] = body.enabled
+        try:
+            task = service.update_scheduled_task(task_id, updates)
+        except ValueError as exc:
+            raise HTTPException(400, str(exc)) from None
+        if task is None:
+            raise HTTPException(404, f"no such task: {task_id}")
+        return task
+
+    @app.delete("/api/scheduled-tasks/{task_id}")
+    async def delete_scheduled_task(
+        task_id: str, service: WebService = ServiceDep, user: str = UserDep
+    ) -> dict[str, Any]:
+        if not service.delete_scheduled_task(task_id):
+            raise HTTPException(404, f"no such task: {task_id}")
+        return {"deleted": True}
+
+    @app.post("/api/scheduled-tasks/{task_id}/run")
+    async def run_scheduled_task_now(
+        task_id: str, service: WebService = ServiceDep, user: str = UserDep
+    ) -> dict[str, Any]:
+        try:
+            return await service.run_scheduled_task_now(task_id)
+        except KeyError:
+            raise HTTPException(404, f"no such task: {task_id}") from None
+        except ValueError as exc:
+            raise HTTPException(409, str(exc)) from None
 
     # -- stream ---------------------------------------------------------
 

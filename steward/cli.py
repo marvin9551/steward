@@ -101,6 +101,8 @@ def build_parser() -> argparse.ArgumentParser:
 
     history = sub.add_parser("history", help="print one session's messages")
     history.add_argument("session")
+
+
     return parser
 
 
@@ -280,6 +282,7 @@ def _payload_preview(raw: str | None, limit: int = 60) -> str:
         text = raw
     text = " ".join(text.split())
     return text[:limit]
+
 
 
 def _cmd_history(config: Config, session_id: str) -> int:

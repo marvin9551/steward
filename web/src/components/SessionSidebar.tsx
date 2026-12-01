@@ -1,4 +1,4 @@
-import { MessageSquare, Plus, Settings2 } from 'lucide-react'
+import { Calendar, MessageSquare, Plus, Settings2 } from 'lucide-react'
 
 import { Button } from '@/components/ui/button'
 import type { SessionRow } from '@/lib/api'
@@ -11,9 +11,17 @@ interface Props {
   onNew: () => void
   onSelect: (id: string) => void
   onOpenSettings: () => void
+  onOpenScheduledTasks: () => void
 }
 
-export function SessionSidebar({ sessions, session, onNew, onSelect, onOpenSettings }: Props) {
+export function SessionSidebar({
+  sessions,
+  session,
+  onNew,
+  onSelect,
+  onOpenSettings,
+  onOpenScheduledTasks,
+}: Props) {
   return (
     <aside className="flex w-[300px] shrink-0 flex-col gap-4 overflow-hidden bg-surface px-4 py-5">
       <div className="flex items-center gap-2.5 px-1">
@@ -64,10 +72,19 @@ export function SessionSidebar({ sessions, session, onNew, onSelect, onOpenSetti
 
       <Button
         variant="ghost"
-        className="w-full justify-start rounded-xl text-muted-foreground hover:text-foreground"
+        className="w-full justify-start text-muted-foreground hover:text-foreground"
+        onClick={onOpenScheduledTasks}
+      >
+        <Calendar className="mr-2 h-4 w-4" />
+        定时任务
+      </Button>
+
+      <Button
+        variant="ghost"
+        className="w-full justify-start text-muted-foreground hover:text-foreground"
         onClick={onOpenSettings}
       >
-        <Settings2 className="h-4 w-4" />
+        <Settings2 className="mr-2 h-4 w-4" />
         设置
       </Button>
     </aside>

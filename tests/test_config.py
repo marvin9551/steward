@@ -2,6 +2,7 @@ import os
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 from steward.config import (
     Config,
@@ -26,14 +27,18 @@ class TestConfig(unittest.TestCase):
             "STEWARD_WORKSPACE",
             "STEWARD_PERMISSION",
         )
-
-    def tearDown(self) -> None:
-        self._tmp.cleanup()
-        for name in self._env_names:
-            os.environ.pop(name, None)
+        self.addCleanup(self._tmp.cleanup)
+        isolated = dict.fromkeys(self._env_names, "")
+        isolated["STEWARD_DATA_DIR"] = str(self.tmp / "data")
+        isolated["STEWARD_WORKSPACE"] = str(self.tmp / "workspace")
+        env_patch = patch.dict(os.environ, isolated)
+        env_patch.start()
+        self.addCleanup(env_patch.stop)
 
     def make_store(self, config: Config) -> SessionStore:
-        return SessionStore(config.db_path)
+        store = SessionStore(config.db_path)
+        self.addCleanup(store.close)
+        return store
 
     def test_env_values_apply_and_report_the_pin(self) -> None:
         os.environ["STEWARD_API_KEY"] = "from-env"

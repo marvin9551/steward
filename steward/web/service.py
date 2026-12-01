@@ -25,6 +25,8 @@ import json
 import re
 import time
 from collections.abc import Awaitable, Callable
+from dataclasses import replace
+from datetime import datetime
 from typing import Any, cast
 
 import httpx
@@ -40,8 +42,12 @@ from steward.core.events import AgentEvent
 from steward.core.runner import Runner
 from steward.policy.permissions import ALIASES
 from steward.providers.base import Provider, ProviderError, ProviderResult
+from steward.providers.endpoints import normalize_base_url
 from steward.providers.gateways import gateway_headers
 from steward.providers.openai_compat import stream_chat
+from steward.scheduler.cron import next_run, parse_cron
+from steward.scheduler.engine import SchedulerEngine
+from steward.scheduler.store import TaskStore
 from steward.session.store import SessionStore
 from steward.web.approvals import (
     DECISION_ALWAYS,
@@ -104,9 +110,7 @@ def validate_provider_fields(
             text = str(value).strip()
             if not text:
                 continue  # treated as "keep"
-            if not text.startswith(("http://", "https://")):
-                raise ValueError("base_url must start with http:// or https://")
-            clean[name] = text.rstrip("/")
+            clean[name] = normalize_base_url(text)
         elif name == "model":
             text = str(value).strip()
             if not text:
@@ -133,6 +137,7 @@ class WebService:
         self.events = EventLog()
         self.approvals = ApprovalRegistry()
         self.store = SessionStore(config.db_path)
+        self.task_store = TaskStore(config.db_path)
         self._provider = provider
         self._probe: ProbeFn = probe or stream_chat
         self._fetch_models: FetchModelsFn = fetch_model_ids
@@ -153,6 +158,15 @@ class WebService:
         self.feishu: Any = None
         self.feishu_error = ""
         self._start_feishu()
+        # Scheduler: background loop scans for due cron tasks
+        self.scheduler = SchedulerEngine(
+            self.config,
+            self.task_store,
+            self.store,
+            provider=self._provider,
+            on_event=self._publish,
+        )
+        self.scheduler.start()
 
     # -- auth -----------------------------------------------------------
 
@@ -203,6 +217,8 @@ class WebService:
                 await task
             except (asyncio.CancelledError, Exception):  # noqa: BLE001 - shutdown
                 pass
+        await self.scheduler.stop()
+        self.task_store.close()
         self.store.close()
 
     async def wait_idle(self, timeout: float | None = None) -> bool:
@@ -382,17 +398,22 @@ class WebService:
             self.store.set_settings({"active_profile": ""})
         return self.profiles()
 
-    async def probe_provider(self) -> dict[str, Any]:
-        """One tiny real request, so a saved key is verified, not assumed."""
+    async def probe_provider(self, updates: dict[str, Any] | None = None) -> dict[str, Any]:
+        """Test the form's provider without persisting or changing the live config."""
         try:
+            editable = {key: value for key, value in (updates or {}).items() if key not in self.config.env_overrides}
+            clean = validate_provider_fields(editable)
+            if not clean.get("api_key"):
+                clean.pop("api_key", None)
+            config = replace(self.config, **clean)
             result = await self._probe(
-                self.config,
+                config,
                 [{"role": "user", "content": "Reply with exactly: pong"}],
                 [],
             )
             reply = " ".join((result.text or "").split())
             return {"ok": True, "reply": reply[:80]}
-        except ProviderError as exc:
+        except (ProviderError, ValueError, httpx.HTTPError) as exc:
             return {"ok": False, "error": str(exc)[:300]}
 
     async def list_models(self, base_url: str | None = None, api_key: str | None = None) -> dict[str, Any]:
@@ -405,8 +426,10 @@ class WebService:
         url = base_url.strip() if base_url else ""
         if not url or "base_url" in self.config.env_overrides:
             url = self.config.base_url
-        if not url.startswith(("http://", "https://")):
-            return {"models": [], "error": "base_url must start with http:// or https://"}
+        try:
+            url = normalize_base_url(url)
+        except ValueError as exc:
+            return {"models": [], "error": str(exc)}
 
         key = api_key or ""
         if not key or "api_key" in self.config.env_overrides:
@@ -418,6 +441,65 @@ class WebService:
             return {"models": await self._fetch_models(url.rstrip("/") + "/models", key)}
         except Exception as exc:  # noqa: BLE001 - surfaced to the dialog
             return {"models": [], "error": f"{type(exc).__name__}: {exc}"[:300]}
+
+    # -- scheduled tasks ----------------------------------------------
+
+    def scheduled_tasks(self) -> dict[str, Any]:
+        """Return all scheduled tasks, computing next_run for any that lack one."""
+        tasks = self.task_store.list_all()
+        for task in tasks:
+            if task["next_run_at"] is None and task["enabled"]:
+                try:
+                    cron_expr = parse_cron(task["cron"])
+                    last_run = task["last_run_at"]
+                    base = datetime.strptime(last_run, "%Y-%m-%d %H:%M:%S") if last_run else datetime.now()
+                    next_dt = next_run(cron_expr, base)
+                    task["next_run_at"] = next_dt.strftime("%Y-%m-%d %H:%M:%S")
+                    self.task_store.update(task["id"], {"next_run_at": task["next_run_at"]})
+                except ValueError:
+                    pass
+        running = self.scheduler.running_tasks()
+        return {"tasks": tasks, "running": running}
+
+    def create_scheduled_task(self, name: str, cron: str, prompt: str) -> dict[str, Any]:
+        """Create a new scheduled task. Validates cron and computes first run."""
+        name, cron, prompt = name.strip(), cron.strip(), prompt.strip()
+        if not name or not prompt:
+            raise ValueError("task name and prompt must not be empty")
+        cron_expr = parse_cron(cron)
+        now = datetime.now()
+        next_dt = next_run(cron_expr, now)
+        next_run_str = next_dt.strftime("%Y-%m-%d %H:%M:%S")
+        return self.task_store.create(name, cron, prompt, next_run_at=next_run_str)
+
+    def update_scheduled_task(self, task_id: str, updates: dict[str, Any]) -> dict[str, Any] | None:
+        """Update a scheduled task. Recomputes next_run when cron changes."""
+        task = self.task_store.get(task_id)
+        if task is None:
+            return None
+        updates = dict(updates)
+        for field in ("name", "cron", "prompt"):
+            if field in updates:
+                value = updates[field]
+                if not isinstance(value, str) or not value.strip():
+                    raise ValueError(f"task {field} must not be empty")
+                updates[field] = value.strip()
+        if "cron" in updates or updates.get("enabled"):
+            cron_expr = parse_cron(updates.get("cron", task["cron"]))
+            next_dt = next_run(cron_expr, datetime.now())
+            updates["next_run_at"] = next_dt.strftime("%Y-%m-%d %H:%M:%S")
+        if "enabled" in updates:
+            updates["enabled"] = 1 if updates["enabled"] else 0
+        return self.task_store.update(task_id, updates)
+
+    def delete_scheduled_task(self, task_id: str) -> bool:
+        """Delete a scheduled task."""
+        return self.task_store.delete(task_id)
+
+    async def run_scheduled_task_now(self, task_id: str) -> dict[str, Any]:
+        """Manually trigger a scheduled task immediately."""
+        session_id = self.scheduler.run_now(task_id)
+        return {"session_id": session_id, "ok": True}
 
     # -- turn execution -------------------------------------------------
 

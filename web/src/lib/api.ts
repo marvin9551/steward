@@ -40,6 +40,10 @@ export type StreamEvent =
   | { type: 'config'; permission: PermissionMode }
   | ({ type: 'provider' } & ProviderSettings)
   | { type: 'resync' }
+  | { type: 'task_start'; task_id: string; task_name: string; session_id: string; text: string }
+  | { type: 'task_text'; task_id: string; text: string }
+  | { type: 'task_complete'; task_id: string; task_name: string; session_id: string; text: string; ok: boolean }
+  | { type: 'task_error'; task_id: string; task_name: string; error: string }
 
 /** What `GET/POST /api/provider` accepts and returns. The key never returns. */
 export interface ProviderSettings {
@@ -135,6 +139,37 @@ export interface FeishuChannelStatus {
   restart_required?: boolean
 }
 
+
+export interface ScheduledTask {
+  id: string
+  name: string
+  cron: string
+  prompt: string
+  enabled: boolean
+  last_run_at: string | null
+  next_run_at: string | null
+  created_at: string
+  updated_at: string
+}
+
+export interface ScheduledTasksResponse {
+  tasks: ScheduledTask[]
+  running: string[]
+}
+
+export interface ScheduledTaskCreate {
+  name: string
+  cron: string
+  prompt: string
+}
+
+export interface ScheduledTaskUpdate {
+  name?: string
+  cron?: string
+  prompt?: string
+  enabled?: boolean
+}
+
 export const api = {
   login: (username: string, password: string) =>
     request<{ username: string }>('/api/login', {
@@ -195,8 +230,8 @@ export const api = {
       body: JSON.stringify(update),
     }),
 
-  testProvider: () =>
-    request<ProviderProbe>('/api/provider/test', { method: 'POST', body: '{}' }),
+  testProvider: (update: ProviderUpdate = {}) =>
+    request<ProviderProbe>('/api/provider/test', { method: 'POST', body: JSON.stringify(update) }),
 
   syncModels: (base_url?: string, api_key?: string) =>
     request<ModelSyncResult>('/api/models', {
@@ -220,4 +255,30 @@ export const api = {
 
   deleteProfile: (name: string) =>
     request<Profiles>(`/api/profiles/${encodeURIComponent(name)}`, { method: 'DELETE' }),
+
+  // Scheduled tasks
+  scheduledTasks: () => request<ScheduledTasksResponse>('/api/scheduled-tasks'),
+
+  createScheduledTask: (task: ScheduledTaskCreate) =>
+    request<ScheduledTask>('/api/scheduled-tasks', {
+      method: 'POST',
+      body: JSON.stringify(task),
+    }),
+
+  updateScheduledTask: (id: string, updates: ScheduledTaskUpdate) =>
+    request<ScheduledTask>(`/api/scheduled-tasks/${encodeURIComponent(id)}`, {
+      method: 'PUT',
+      body: JSON.stringify(updates),
+    }),
+
+  deleteScheduledTask: (id: string) =>
+    request<{ deleted: boolean }>(`/api/scheduled-tasks/${encodeURIComponent(id)}`, {
+      method: 'DELETE',
+    }),
+
+  runScheduledTask: (id: string) =>
+    request<{ session_id: string; ok: boolean }>(`/api/scheduled-tasks/${encodeURIComponent(id)}/run`, {
+      method: 'POST',
+      body: '{}',
+    }),
 }

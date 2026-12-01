@@ -117,7 +117,7 @@ class _WebServiceLike(Protocol):
     ) -> Payload: ...
     def apply_profile(self, name: str) -> Payload: ...
     def delete_profile(self, name: str) -> Payload: ...
-    async def probe_provider(self) -> Payload: ...
+    async def probe_provider(self, updates: Payload | None = None) -> Payload: ...
     async def list_models(
         self, base_url: str | None = None, api_key: str | None = None
     ) -> Payload: ...
@@ -134,6 +134,7 @@ class _ClientLike(Protocol):
 
     def get(self, url: str) -> httpx.Response: ...
     def post(self, url: str, *, json: object = ...) -> httpx.Response: ...
+    def put(self, url: str, *, json: object = ...) -> httpx.Response: ...
     def delete(self, url: str) -> httpx.Response: ...
     def __enter__(self) -> Self: ...
     def __exit__(
@@ -643,6 +644,35 @@ class TestProviderSettings(ServiceTestCase):
         self.assertEqual(seen[-1][1], "form-key")
         self.assertEqual(len(cast(list[str], result["models"])), 2)
 
+        _ = await service.list_models("https://gateway.internal/v1/chat/completions", "form-key")
+        self.assertEqual(seen[-1][0], "https://gateway.internal/v1/models")
+
+    async def test_probe_uses_unsaved_values_without_persisting(self) -> None:
+        seen: list[Config] = []
+
+        async def probe(config: Config, _messages: list[Payload], _tools: list[Payload]) -> ProviderResult:
+            seen.append(config)
+            return ProviderResult(text="pong")
+
+        self.config.api_key = "saved-key"
+        service = self.start(FakeProvider([]), probe=probe)
+        before = service.store.settings()
+        result = await service.probe_provider({
+            "base_url": "https://custom.test/v1/chat/completions", "model": "custom-model", "api_key": "form-key",
+        })
+        self.assertTrue(result["ok"])
+        self.assertEqual(seen[-1].base_url, "https://custom.test/v1")
+        self.assertEqual(seen[-1].model, "custom-model")
+        self.assertEqual(seen[-1].api_key, "form-key")
+        self.assertEqual(self.config.api_key, "saved-key")
+        self.assertEqual(service.store.settings(), before)
+        _ = await service.probe_provider({"api_key": ""})
+        self.assertEqual(seen[-1].api_key, "saved-key")
+        self.config.env_overrides = ["model", "api_key"]
+        _ = await service.probe_provider({"model": "ignored", "api_key": "ignored"})
+        self.assertEqual(seen[-1].model, self.config.model)
+        self.assertEqual(seen[-1].api_key, "saved-key")
+
     async def test_list_models_needs_a_key_and_a_url(self) -> None:
         service = self.start(FakeProvider([]))
 
@@ -863,6 +893,33 @@ class TestHttpSurface(unittest.TestCase):
         response = self.client.get("/api/status")
         self.assertEqual(response.status_code, 200)
         self.assertEqual(_json(response)["model"], "fake")
+
+    def test_scheduled_task_endpoints_round_trip(self) -> None:
+        created = self.client.post("/api/scheduled-tasks", json={
+            "name": " summary ", "cron": "0 9 * * *", "prompt": " summarize ",
+        })
+        self.assertEqual(created.status_code, 200)
+        task = _json(created)
+        self.assertEqual(task["name"], "summary")
+        self.assertEqual(task["prompt"], "summarize")
+        url = f"/api/scheduled-tasks/{task['id']}"
+        listed = _json(self.client.get("/api/scheduled-tasks"))
+        self.assertEqual(len(cast(list[Payload], listed["tasks"])), 1)
+        updated = self.client.put(url, json={"enabled": False})
+        self.assertEqual(updated.status_code, 200)
+        self.assertFalse(_json(updated)["enabled"])
+        self.assertEqual(self.client.post(url + "/run").status_code, 200)
+        self.assertEqual(self.client.delete(url).status_code, 200)
+        self.assertEqual(self.client.delete(url).status_code, 404)
+
+    def test_invalid_scheduled_tasks_return_errors(self) -> None:
+        for body in (
+            {"name": " ", "cron": "* * * * *", "prompt": "hi"},
+            {"name": "name", "cron": "*/0 * * * *", "prompt": "hi"},
+        ):
+            self.assertEqual(self.client.post("/api/scheduled-tasks", json=body).status_code, 400)
+        self.assertEqual(self.client.post("/api/scheduled-tasks/missing/run").status_code, 404)
+        self.assertEqual(self.client.put("/api/scheduled-tasks/missing", json={"enabled": False}).status_code, 404)
 
     def test_unknown_api_route_is_a_404_with_an_error_field(self) -> None:
         response = self.client.get("/api/nope")

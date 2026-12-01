@@ -25,6 +25,7 @@ import httpx
 
 from steward.config import Config
 from steward.providers.base import ProviderError, ProviderResult, TextCallback
+from steward.providers.endpoints import normalize_base_url
 from steward.providers.gateways import gateway_headers
 
 
@@ -43,6 +44,13 @@ class StreamAccumulator:
 
     def feed(self, chunk: dict[str, Any]) -> tuple[str, str]:
         """Consume one parsed `data:` object; return (text_delta, reasoning_delta)."""
+        if chunk.get("error"):
+            error: object = chunk["error"]
+            if isinstance(error, dict):
+                message = str(cast(dict[str, object], error).get("message") or "unknown provider error")
+            else:
+                message = str(error)
+            raise ProviderError(f"provider error: {message}"[:800])
         usage = chunk.get("usage")
         if isinstance(usage, dict) and usage:
             self.usage = cast("dict[str, Any]", usage)
@@ -98,7 +106,7 @@ async def stream_chat(
 ) -> ProviderResult:
     """POST /chat/completions and accumulate the SSE stream."""
     if not config.api_key:
-        raise ProviderError("api_key is empty: set it in config.toml or STEWARD_API_KEY")
+        raise ProviderError("api_key is empty: set it in provider settings or STEWARD_API_KEY")
 
     payload: dict[str, Any] = {
         "model": config.model,
@@ -112,7 +120,10 @@ async def stream_chat(
     if config.stream_usage:
         payload["stream_options"] = {"include_usage": True}
 
-    url = config.base_url.rstrip("/") + "/chat/completions"
+    try:
+        url = normalize_base_url(config.base_url) + "/chat/completions"
+    except ValueError as exc:
+        raise ProviderError(str(exc)) from exc
     headers = {
         "Authorization": f"Bearer {config.api_key}",
         "Content-Type": "application/json",
@@ -125,6 +136,22 @@ async def stream_chat(
             if response.status_code >= 400:
                 body = (await response.aread()).decode("utf-8", "replace")
                 raise ProviderError(f"HTTP {response.status_code}: {body[:800]}")
+
+            # Some compatible gateways ignore stream=true and return a full response.
+            if "application/json" in response.headers.get("content-type", "").lower():
+                body = await response.aread()
+                try:
+                    parsed_json: object = json.loads(body)
+                except ValueError as exc:
+                    raise ProviderError("provider returned invalid JSON") from exc
+                if not isinstance(parsed_json, dict):
+                    raise ProviderError("provider returned an invalid completion object")
+                text, reasoning = accumulator.feed(cast(dict[str, Any], parsed_json))
+                if text and on_text:
+                    on_text(text)
+                if reasoning and on_reasoning:
+                    on_reasoning(reasoning)
+                return accumulator.result()
 
             async for line in response.aiter_lines():
                 if not line or line.startswith(":"):

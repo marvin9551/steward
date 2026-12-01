@@ -1,48 +1,14 @@
-import { useEffect, useState } from 'react'
-import {
-  FileClock,
-  Info,
-  KeyRound,
-  Layers,
-  Loader2,
-  Plug,
-  PlugZap,
-  RefreshCw,
-  Rss,
-  Settings2,
-  Trash2,
-} from 'lucide-react'
+import { useEffect, useId, useRef, useState, type ReactNode } from 'react'
+import { Check, ChevronDown, ExternalLink, Eye, EyeOff, Info, KeyRound, Layers, Loader2, LockKeyhole, Plug, PlugZap, RefreshCw, Rss, Save, Trash2, UserRound } from 'lucide-react'
 
-import type {
-  FeishuChannelStatus,
-  ModelSyncResult,
-  ProfileRow,
-  Profiles,
-  ProviderProbe,
-  ProviderSettings,
-  ProviderUpdate,
-  Status,
-} from '@/lib/api'
-import { Badge } from '@/components/ui/badge'
+import type { FeishuChannelStatus, ModelSyncResult, ProfileRow, Profiles, ProviderProbe, ProviderSettings, ProviderUpdate, Status } from '@/lib/api'
 import { Button } from '@/components/ui/button'
-import {
-  Card,
-  CardContent,
-  CardHeader,
-  CardTitle,
-} from '@/components/ui/card'
-import {
-  Dialog,
-  DialogContent,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from '@/components/ui/dialog'
+import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
-import { Label } from '@/components/ui/label'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Switch } from '@/components/ui/switch'
 import { cn } from '@/lib/utils'
+import '@/settings.css'
 
 interface Props {
   open: boolean
@@ -53,7 +19,7 @@ interface Props {
   status: Status | null
   feishu: FeishuChannelStatus | null
   onSave: (update: ProviderUpdate) => Promise<ProviderSettings>
-  onTest: () => Promise<ProviderProbe>
+  onTest: (update: ProviderUpdate) => Promise<ProviderProbe>
   onSyncModels: (base_url?: string, api_key?: string) => Promise<ModelSyncResult>
   onSaveProfile: (name: string, update: ProviderUpdate) => Promise<unknown>
   onApplyProfile: (name: string) => Promise<unknown>
@@ -63,868 +29,209 @@ interface Props {
   onNote: (note: string) => void
 }
 
-/** base_url presets; `opencode-go` is a subscription gateway, so it carries
- * the right path, a link to its key page, and no shipped model list — the
- * dialog discovers models live from the endpoint's `/models`. */
-const PRESETS: Array<{
-  id: string
-  label: string
-  base_url?: string
-  model?: string
-  keys_url?: string
-  hint?: string
-}> = [
-  {
-    id: 'deepseek',
-    label: 'DeepSeek',
-    base_url: 'https://api.deepseek.com/v1',
-    model: 'deepseek-chat',
-    hint: '官方端点，模型名以 deepseek- 开头',
-  },
-  {
-    id: 'openai',
-    label: 'OpenAI',
-    base_url: 'https://api.openai.com/v1',
-    model: 'gpt-4o',
-    hint: '需要支持工具调用的模型',
-  },
-  {
-    id: 'glm',
-    label: '智谱 GLM',
-    base_url: 'https://open.bigmodel.cn/api/paas/v4',
-    model: 'glm-4-plus',
-    hint: 'OpenAI 兼容端点，支持 glm-4 系列',
-  },
-  {
-    id: 'moonshot',
-    label: 'Moonshot',
-    base_url: 'https://api.moonshot.cn/v1',
-    model: 'moonshot-v1-8k',
-    hint: 'OpenAI 兼容端点',
-  },
-  {
-    id: 'ollama',
-    label: 'Ollama（本地）',
-    base_url: 'http://127.0.0.1:11434/v1',
-    model: 'qwen2.5',
-    hint: '本地推理，key 可填任意值（如 ollama）',
-  },
-  {
-    id: 'opencode-go',
-    label: 'OpenCode Go（订阅）',
-    base_url: 'https://opencode.ai/inference/go/v1',
-    keys_url: 'https://opencode.ai/console',
-    hint: 'OpenCode Go / Go Plus / Go Teams 订阅：先在 Console 创建 API Key，粘贴后点「同步模型」拉取模型列表',
-  },
-  { id: 'custom', label: '自定义', hint: '任意 OpenAI 兼容端点' },
+const PRESETS = [
+  { id: 'custom', label: 'OpenAI 兼容（自定义）', base_url: '', model: '' },
+  { id: 'openai', label: 'OpenAI', base_url: 'https://api.openai.com/v1', model: 'gpt-4o' },
+  { id: 'deepseek', label: 'DeepSeek', base_url: 'https://api.deepseek.com/v1', model: 'deepseek-chat' },
+  { id: 'glm', label: '智谱 GLM', base_url: 'https://open.bigmodel.cn/api/paas/v4', model: 'glm-4-plus' },
+  { id: 'moonshot', label: 'Moonshot', base_url: 'https://api.moonshot.cn/v1', model: 'moonshot-v1-8k' },
+  { id: 'ollama', label: 'Ollama', base_url: 'http://127.0.0.1:11434/v1', model: 'qwen2.5' },
+  { id: 'opencode-go', label: 'OpenCode Go', base_url: 'https://opencode.ai/inference/go/v1', model: '' },
 ]
-
-const EMPTY_PROBE: ProviderProbe = { ok: false, error: '' }
-
-type Section = 'provider' | 'profiles' | 'channel' | 'account' | 'about'
-
-const SECTIONS: Array<{ id: Section; label: string; icon: typeof Plug }> = [
+const SECTIONS = [
   { id: 'provider', label: '供应商', icon: Plug },
   { id: 'profiles', label: '供应商预设', icon: Layers },
   { id: 'channel', label: '渠道', icon: Rss },
-  { id: 'account', label: '账号', icon: KeyRound },
+  { id: 'account', label: '账号', icon: UserRound },
   { id: 'about', label: '关于', icon: Info },
-]
+] as const
 
-/**
- * The settings dialog, opened from the sidebar's bottom-left button. Two
- * sections: the provider form (preset or custom endpoint, model sync, a
- * write-only key) and the saved profiles you can switch between. Fields
- * pinned by STEWARD_* env vars are locked; the key never travels back to
- * the page.
- */
-export function SettingsDialog({
-  open,
-  onOpenChange,
-  provider,
-  profiles,
-  user,
-  status,
-  feishu,
-  onSave,
-  onTest,
-  onSyncModels,
-  onSaveProfile,
-  onApplyProfile,
-  onDeleteProfile,
-  onChangePassword,
-  onSaveFeishu,
-  onNote,
-}: Props) {
+type Section = typeof SECTIONS[number]['id']
+type Feedback = { kind: 'success' | 'error'; text: string } | null
+interface FormEvents { onDirty: (dirty: boolean) => void; onBusy: (busy: boolean) => void }
+const describeError = (error: unknown) => error instanceof Error ? error.message : String(error)
+const providerForm = (provider: ProviderSettings): ProviderUpdate => ({ base_url: provider.base_url, model: provider.model, temperature: provider.temperature, stream_usage: provider.stream_usage, api_key: '' })
+
+export function SettingsDialog(props: Props) {
+  const { open, onOpenChange, profiles, status } = props
   const [section, setSection] = useState<Section>('provider')
-  const [preset, setPreset] = useState('custom')
-  const [form, setForm] = useState<ProviderUpdate>({})
-  const [profileName, setProfileName] = useState('')
-  const [saving, setSaving] = useState(false)
-  const [testing, setTesting] = useState(false)
-  const [probe, setProbe] = useState<ProviderProbe>(EMPTY_PROBE)
-  const [syncing, setSyncing] = useState(false)
-  const [synced, setSynced] = useState<string[]>([])
-  const [syncError, setSyncError] = useState('')
-  const [error, setError] = useState('')
-
-  useEffect(() => {
-    if (!open || !provider) return
-    setForm({
-      base_url: provider.base_url,
-      model: provider.model,
-      temperature: provider.temperature,
-      stream_usage: provider.stream_usage,
-      api_key: '',
-    })
-    setPreset(matchPreset(provider.base_url))
-    setProbe(EMPTY_PROBE)
-    setSynced([])
-    setSyncError('')
-    setProfileName('')
-    setError('')
-  }, [open, provider])
-
-  const locked = (field: string) => Boolean(provider?.env_overrides?.includes(field))
-
-  const applyPreset = (id: string) => {
-    setPreset(id)
-    const found = PRESETS.find((item) => item.id === id)
-    if (!found || locked('base_url')) return
-    setForm((current) => ({
-      ...current,
-      base_url: found.base_url ?? current.base_url ?? '',
-      model: found.model ?? current.model ?? '',
-    }))
+  const [dirty, setDirty] = useState<Record<string, boolean>>({})
+  const [busy, setBusy] = useState(false)
+  const [confirmClose, setConfirmClose] = useState(false)
+  useEffect(() => { if (open) { setDirty({}); setBusy(false) } }, [open])
+  const requestClose = (next: boolean) => {
+    if (next) return onOpenChange(true)
+    if (busy) return
+    if (Object.values(dirty).some(Boolean)) setConfirmClose(true)
+    else onOpenChange(false)
   }
-
-  const save = async () => {
-    setSaving(true)
-    setError('')
-    try {
-      // Locked fields are disabled in the form; leaving them out of the
-      // request entirely keeps the server from rejecting the whole save.
-      const payload: Record<string, unknown> = {}
-      for (const [key, value] of Object.entries(form)) {
-        if (!locked(key)) payload[key] = value
-      }
-      await onSave(payload as ProviderUpdate)
-
-      // Optionally keep this exact set of values as a switchable profile.
-      const name = profileName.trim()
-      if (name) {
-        await onSaveProfile(name, payload as ProviderUpdate)
-      }
-
-      onOpenChange(false)
-      onNote(
-        name
-          ? `Provider 设置与预设 ${name} 已保存，下一次模型调用生效`
-          : 'Provider 设置已保存，下一次模型调用生效',
-      )
-    } catch (cause) {
-      setError(cause instanceof Error ? cause.message : String(cause))
-    } finally {
-      setSaving(false)
-    }
-  }
-
-  const test = async () => {
-    setTesting(true)
-    setError('')
-    try {
-      const result = await onTest()
-      setProbe(result)
-    } catch (cause) {
-      setProbe({ ok: false, error: cause instanceof Error ? cause.message : String(cause) })
-    } finally {
-      setTesting(false)
-    }
-  }
-
-  const sync = async () => {
-    setSyncing(true)
-    setSyncError('')
-    try {
-      // Pass the unsaved form values so "paste URL + key → sync → pick" is
-      // one visit; empty key means "use the saved one" server-side.
-      const result = await onSyncModels(
-        locked('base_url') ? undefined : form.base_url,
-        locked('api_key') ? undefined : form.api_key || undefined,
-      )
-      if (result.error) {
-        setSynced([])
-        setSyncError(result.error)
-        return
-      }
-      setSynced(result.models)
-      setForm((current) => ({
-        ...current,
-        model: current.model || result.models[0] || current.model,
-      }))
-    } catch (cause) {
-      setSyncError(cause instanceof Error ? cause.message : String(cause))
-    } finally {
-      setSyncing(false)
-    }
-  }
-
-  const presetHint = PRESETS.find((item) => item.id === preset)?.hint
-  const presetKeysUrl = PRESETS.find((item) => item.id === preset)?.keys_url
-
-  return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="flex max-h-[85vh] max-w-3xl flex-col">
-        <DialogHeader>
-          <div className="flex items-start gap-3">
-            <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-secondary">
-              <Settings2 className="h-5 w-5 text-foreground" />
-            </div>
-            <div className="min-w-0">
-              <DialogTitle>设置</DialogTitle>
-            </div>
-          </div>
-        </DialogHeader>
-
-        <div className="grid min-h-0 flex-1 grid-cols-[190px_1fr] gap-6 overflow-hidden">
-          <nav className="flex flex-col gap-1">
-            {SECTIONS.map((item) => (
-              <SectionButton
-                key={item.id}
-                active={section === item.id}
-                icon={item.icon}
-                badge={item.id === 'profiles' && profiles.profiles.length > 0 ? profiles.profiles.length : undefined}
-                onClick={() => setSection(item.id)}
-              >
-                {item.label}
-              </SectionButton>
-            ))}
+  const formEvents = (id: Section): FormEvents => ({ onDirty: (value) => setDirty((current) => ({ ...current, [id]: value })), onBusy: setBusy })
+  return <>
+    <Dialog open={open} onOpenChange={requestClose}>
+      <DialogContent className="settings-dialog" aria-describedby={undefined}>
+        <aside className="settings-sidebar">
+          <DialogTitle className="settings-title">设置</DialogTitle>
+          <nav aria-label="设置分类" className="settings-nav">
+            {SECTIONS.map(({ id, label, icon: Icon }) => <button key={id} type="button" className={cn('settings-nav-item', section === id && 'is-active')} title={label} aria-label={label} aria-current={section === id ? 'page' : undefined} aria-controls={'settings-' + id} disabled={busy} onClick={() => setSection(id)}>
+              <Icon size={17} /><span>{label}</span>{id === 'profiles' && profiles.profiles.length > 0 && <span className="settings-count">{profiles.profiles.length}</span>}
+            </button>)}
           </nav>
-
-          <div className="min-h-0 space-y-4 overflow-y-auto pr-1 pb-1">
-            {section === 'provider' ? (
-              <>
-                {provider === null ? (
-                  <p className="rounded-md border border-border border-l-4 border-l-brand bg-brand-soft px-3 py-2 text-[17px] text-foreground">
-                    后端还没有 /api/provider——正在运行的 <code className="font-mono text-[16px]">steward web</code>{' '}
-                    是旧版本。重启进程（终端 Ctrl-C 后重新执行，VS Code 按 ⇧⌘F5）后再来配置。
-                  </p>
-                ) : null}
-
-                <div className="grid gap-4">
-                  <div className="grid gap-1.5">
-                    <Label>快速填入</Label>
-                    <Select value={preset} onValueChange={applyPreset}>
-                      <SelectTrigger>
-                        <SelectValue />
-                      </SelectTrigger>
-                  <SelectContent>
-                    {PRESETS.map((item) => (
-                      <SelectItem key={item.id} value={item.id}>
-                        {item.label}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-                {presetHint ? (
-              <div className="flex flex-wrap items-center gap-2 text-[15px] text-muted-foreground">
-                <span>{presetHint}</span>
-                {presetKeysUrl ? (
-                  <a
-                    href={presetKeysUrl}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="font-medium text-info underline underline-offset-2"
-                  >
-                    去创建 API Key ↗
-                  </a>
-                ) : null}
-              </div>
-            ) : null}
-              </div>
-
-              <Field
-                label="Base URL"
-                locked={locked('base_url')}
-                envName="STEWARD_BASE_URL"
-                hint="OpenAI 兼容端点，通常以 /v1 结尾"
-              >
-                <Input
-                  value={form.base_url ?? ''}
-                  disabled={locked('base_url')}
-                  placeholder="https://api.deepseek.com/v1"
-                  onChange={(event) => setForm({ ...form, base_url: event.target.value })}
-                />
-              </Field>
-
-              <div className="grid gap-1.5">
-                <div className="flex items-baseline justify-between">
-                  <Label>Model</Label>
-                  <button
-                    type="button"
-                    onClick={sync}
-                    disabled={syncing || !provider}
-                    className="flex items-center gap-1.5 rounded-md px-2 py-1 text-[15px] font-semibold text-info transition-colors hover:bg-info-soft disabled:opacity-50"
-                  >
-                    {syncing ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <RefreshCw className="h-3.5 w-3.5" />}
-                    同步模型
-                  </button>
-                </div>
-                <Input
-                  value={form.model ?? ''}
-                  disabled={locked('model')}
-                  placeholder="deepseek-chat"
-                  onChange={(event) => setForm({ ...form, model: event.target.value })}
-                />
-                {locked('model') ? (
-                  <span className="text-[15px] text-brand">
-                    由环境变量 STEWARD_MODEL 锁定：删除或留空该变量并重启 steward web 后即可修改
-                  </span>
-                ) : null}
-                {syncError ? (
-                  <p className="whitespace-pre-wrap break-words font-mono text-[15px] text-brand">{syncError}</p>
-                ) : null}
-                {synced.length ? (
-                  <div className="flex max-h-36 flex-wrap gap-2 overflow-y-auto rounded-md bg-secondary/60 p-2">
-                    {synced.map((id) => (
-                      <button
-                        key={id}
-                        type="button"
-                        onClick={() => setForm((current) => ({ ...current, model: id }))}
-                        className={cn(
-                          'rounded-full border px-3 py-1 font-mono text-[15px] transition-colors',
-                          form.model === id
-                            ? 'border-info bg-info-soft text-info'
-                            : 'border-border bg-background text-foreground hover:bg-accent',
-                        )}
-                      >
-                        {id}
-                      </button>
-                    ))}
-                  </div>
-                ) : null}
-              </div>
-
-              <Field
-                label="API Key"
-                locked={locked('api_key')}
-                envName="STEWARD_API_KEY"
-                hint={
-                  locked('api_key')
-                    ? '已由 STEWARD_API_KEY 环境变量设置'
-                    : provider?.api_key_set
-                      ? '已配置，留空表示保持不变'
-                      : '尚未配置'
-                }
-              >
-                <Input
-                  type="password"
-                  autoComplete="off"
-                  value={form.api_key ?? ''}
-                  disabled={locked('api_key')}
-                  placeholder={provider?.api_key_set ? '••••••••' : 'sk-...'}
-                  onChange={(event) => setForm({ ...form, api_key: event.target.value })}
-                />
-              </Field>
-
-              <div className="grid grid-cols-2 gap-4">
-                <Field label="Temperature" locked={locked('temperature')} hint="0 – 2">
-                  <Input
-                    type="number"
-                    min={0}
-                    max={2}
-                    step={0.1}
-                    value={form.temperature ?? 0.3}
-                    disabled={locked('temperature')}
-                    onChange={(event) =>
-                      setForm({ ...form, temperature: Number(event.target.value) })
-                    }
-                  />
-                </Field>
-
-                <div className="flex items-center justify-between rounded-md border border-border px-4 py-2">
-                  <div>
-                    <p className="text-[17px] font-medium text-foreground">报告 token 用量</p>
-                    <p className="text-[15px] text-muted-foreground">个别网关会拒绝该字段</p>
-                  </div>
-                  <Switch
-                    checked={Boolean(form.stream_usage)}
-                    onCheckedChange={(value) => setForm({ ...form, stream_usage: value })}
-                  />
-                </div>
-              </div>
-
-              <div className="grid gap-1.5">
-                <div className="flex items-baseline justify-between">
-                  <Label>另存为预设（可选）</Label>
-                  <span className="text-[15px] text-muted-foreground">
-                    保存后可在「供应商预设」里一键切换
-                  </span>
-                </div>
-                <Input
-                  value={profileName}
-                  placeholder="如 opencode-go、deepseek（字母 / 数字 / - / _）"
-                  onChange={(event) => setProfileName(event.target.value)}
-                />
-              </div>
-
-              {error ? (
-                <p className="rounded-md border border-border border-l-4 border-l-brand bg-brand-soft px-3 py-2 text-[17px] text-foreground">
-                  {error}
-                </p>
-              ) : null}
-
-              {probe.error !== undefined && probe.error !== '' ? (
-                <p className="whitespace-pre-wrap break-words rounded-md border border-border border-l-4 border-l-brand bg-brand-soft px-3 py-2 font-mono text-[15px] text-foreground">
-                  {probe.error}
-                </p>
-              ) : probe.ok ? (
-                <p className="rounded-md border border-border border-l-4 border-l-success bg-success-soft px-3 py-2 text-[17px] text-success">
-                  连接正常{probe.reply ? `：${probe.reply}` : ''}
-                </p>
-              ) : null}
-            </div>
-
-            <DialogFooter>
-              <Button variant="outline" onClick={test} disabled={testing || !provider}>
-                {testing ? <Loader2 className="h-4 w-4 animate-spin" /> : <PlugZap className="h-4 w-4" />}
-                测试连接
-              </Button>
-              <Button onClick={save} disabled={saving || !provider}>
-                {saving ? <Loader2 className="h-4 w-4 animate-spin" /> : null}
-                保存
-              </Button>
-            </DialogFooter>
-              </>
-            ) : section === 'channel' ? (
-              <FeishuSection feishu={feishu} onSave={onSaveFeishu} onDone={onNote} />
-            ) : section === 'account' ? (
-              <AccountSection user={user} onChange={onChangePassword} onDone={onNote} />
-            ) : section === 'about' ? (
-              <AboutSection status={status} />
-            ) : (
-              <div className="grid gap-3">
-                {profiles.profiles.length === 0 ? (
-                  <div className="rounded-xl border border-dashed border-border bg-secondary/40 px-6 py-5 text-[18px] leading-relaxed text-muted-foreground">
-                    还没有供应商预设。在「供应商」里填好 base_url / key / 模型后，在底部
-                    「另存为预设」里填个名字（如 <code className="font-mono text-[16px] text-foreground">opencode-go</code>）
-                    再保存，这里就会出现一张可一键切换的卡片。
-                  </div>
-                ) : (
-                  profiles.profiles.map((row) => (
-                    <ProfileCard
-                      key={row.name}
-                      row={row}
-                      active={profiles.active === row.name}
-                      onApply={() => onApplyProfile(row.name)}
-                      onDelete={() => onDeleteProfile(row.name)}
-                    />
-                  ))
-                )}
-              </div>
-            )}
-          </div>
-        </div>
+          <span className="settings-sidebar-version">steward{status ? ' ' + status.version : ''}</span>
+        </aside>
+        <main className="settings-main">
+          <Panel id="provider" active={section} title="供应商"><ProviderSection {...props} {...formEvents('provider')} /></Panel>
+          <Panel id="profiles" active={section} title="供应商预设">
+            <div className="settings-scroll">{profiles.profiles.length ? profiles.profiles.map((row) => <ProfileRowView key={row.name} row={row} active={profiles.active === row.name} onApply={() => props.onApplyProfile(row.name)} onDelete={() => props.onDeleteProfile(row.name)} onBusy={setBusy} />) : <div className="settings-empty"><Layers size={28} /><p>暂无供应商预设</p><Button size="sm" variant="outline" onClick={() => setSection('provider')}><Plug />添加供应商</Button></div>}</div>
+            <Footer status={profiles.profiles.length + ' 个预设'} />
+          </Panel>
+          <Panel id="channel" active={section} title="渠道"><ChannelSection feishu={props.feishu} onSave={props.onSaveFeishu} {...formEvents('channel')} /></Panel>
+          <Panel id="account" active={section} title="账号"><AccountSection user={props.user} onChange={props.onChangePassword} {...formEvents('account')} /></Panel>
+          <Panel id="about" active={section} title="关于">
+            <div className="settings-scroll">
+              <div className="settings-about-brand"><span className="settings-wordmark">s</span><div><h3>steward</h3><span>个人 AI 助理{status ? ' · ' + status.version : ''}</span></div></div>
+              <InfoRow label="当前模型" value={status?.model} /><InfoRow label="服务地址" value={status?.base_url} /><InfoRow label="工作目录" value={status?.workspace} /><InfoRow label="权限模式" value={status?.permission} /><InfoRow label="API Key" value={status?.has_api_key ? '已配置' : '未配置'} />
+            </div><Footer status="配置保存在本机" />
+          </Panel>
+        </main>
       </DialogContent>
     </Dialog>
-  )
+    <Dialog open={confirmClose} onOpenChange={setConfirmClose}>
+      <DialogContent className="settings-confirm"><DialogTitle>放弃未保存的更改？</DialogTitle><DialogDescription>关闭设置后，未保存的内容将被清除。</DialogDescription><div className="flex justify-end gap-2"><Button size="sm" variant="outline" onClick={() => setConfirmClose(false)}>继续编辑</Button><Button size="sm" variant="destructive" onClick={() => { setConfirmClose(false); onOpenChange(false) }}>放弃更改</Button></div></DialogContent>
+    </Dialog>
+  </>
 }
 
-function AboutSection({ status }: { status: Status | null }) {
-  return (
-    <div className="grid gap-4">
-      <div className="flex items-center gap-3">
-        <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-primary">
-          <span className="text-[18px] font-bold text-primary-foreground">s</span>
-        </div>
-        <div>
-          <p className="text-[19px] font-semibold text-foreground">steward</p>
-          <p className="text-[16px] text-muted-foreground">
-            小型、可通读的个人助理{status ? ` · v${status.version}` : ''}
-          </p>
-        </div>
-      </div>
-
-      <div className="grid gap-x-8 gap-y-3 rounded-xl bg-secondary/50 px-5 py-4 sm:grid-cols-2">
-        <AboutRow label="当前模型" value={status?.model} mono />
-        <AboutRow label="服务地址" value={status?.base_url} mono />
-        <AboutRow label="工作区" value={status?.workspace} mono />
-        <AboutRow
-          label="API Key"
-          value={status ? (status.has_api_key ? '已配置' : '未配置') : undefined}
-          tone={status && !status.has_api_key ? 'warning' : undefined}
-        />
-        <AboutRow label="权限模式" value={status?.permission} mono />
-      </div>
-
-      <p className="text-[15px] leading-relaxed text-muted-foreground">
-        配置保存在本地数据库 steward.db 中，key 只写不读；工作区之外的访问会被拒绝，
-        但这不是沙箱——shell 命令仍以你的用户身份运行。
-      </p>
+function ProviderSection({ provider, onSave, onSaveProfile, onTest, onSyncModels, onNote, onDirty, onBusy }: Props & FormEvents) {
+  const [form, setForm] = useState<ProviderUpdate>(provider ? providerForm(provider) : {})
+  const [baseline, setBaseline] = useState<ProviderUpdate>(provider ? providerForm(provider) : {})
+  const [preset, setPreset] = useState(PRESETS.find((item) => item.base_url === provider?.base_url)?.id ?? 'custom')
+  const [profileName, setProfileName] = useState('')
+  const [busy, setBusy] = useState<'save' | 'test' | 'sync' | null>(null)
+  const [feedback, setFeedback] = useState<Feedback>(null)
+  const [synced, setSynced] = useState<string[]>([])
+  const [showKey, setShowKey] = useState(false)
+  const initialized = useRef(Boolean(provider))
+  const hasDraft = useRef(false)
+  const modelListId = useId()
+  useEffect(() => {
+    if (!provider || (initialized.current && hasDraft.current)) return
+    initialized.current = true
+    setForm(providerForm(provider)); setBaseline(providerForm(provider))
+    setPreset(PRESETS.find((item) => item.base_url === provider.base_url)?.id ?? 'custom')
+  }, [provider])
+  const locked = (field: string) => Boolean(provider?.env_overrides.includes(field))
+  const isDirty = (next: ProviderUpdate, name: string) => Boolean(name.trim() || next.api_key || (['base_url', 'model', 'temperature', 'stream_usage'] as const).some((field) => !locked(field) && next[field] !== baseline[field]))
+  const dirty = isDirty(form, profileName)
+  hasDraft.current = dirty
+  const update = (values: ProviderUpdate) => { const next = { ...form, ...values }; setForm(next); onDirty(isDirty(next, profileName)); setFeedback(null) }
+  const payload = () => Object.fromEntries(Object.entries(form).filter(([key]) => !locked(key))) as ProviderUpdate
+  const run = async (action: 'save' | 'test' | 'sync') => {
+    if (busy || !provider) return
+    if (!form.base_url?.trim() || !form.model?.trim() && action !== 'sync') return setFeedback({ kind: 'error', text: '请填写服务地址和模型 ID。' })
+    if (action === 'save' && profileName.trim() && !/^[A-Za-z0-9_][A-Za-z0-9_-]{0,31}$/.test(profileName.trim())) return setFeedback({ kind: 'error', text: '预设名称需为 1 至 32 位字母、数字、下划线或连字符。' })
+    setBusy(action); onBusy(true); setFeedback(null)
+    try {
+      if (action === 'save') {
+        const values = payload()
+        const saved = await onSave(values)
+        if (profileName.trim()) await onSaveProfile(profileName.trim(), values)
+        const next = providerForm(saved)
+        setForm(next); setBaseline(next); setProfileName(''); onDirty(false)
+        setFeedback({ kind: 'success', text: '供应商设置已保存。' }); onNote('供应商设置已保存')
+      } else if (action === 'test') {
+        const result = await onTest(payload())
+        setFeedback(result.ok ? { kind: 'success', text: '连接成功，模型响应正常。' } : { kind: 'error', text: result.error || '连接失败，请检查供应商配置。' })
+      } else {
+        const result = await onSyncModels(locked('base_url') ? undefined : form.base_url, locked('api_key') ? undefined : form.api_key || undefined)
+        if (result.error) throw new Error(result.error)
+        setSynced(result.models)
+        if (!form.model && !locked('model')) update({ model: result.models[0] ?? '' })
+        setFeedback({ kind: 'success', text: '已同步 ' + result.models.length + ' 个模型。' })
+      }
+    } catch (error) { setFeedback({ kind: 'error', text: describeError(error) }) }
+    finally { setBusy(null); onBusy(false) }
+  }
+  return <>
+    <div className="settings-scroll">
+      {!provider && <Notice feedback={{ kind: 'error', text: '供应商配置加载失败，请关闭设置后重试。' }} />}
+      <fieldset disabled={Boolean(busy) || !provider} className="settings-fields">
+        <SettingRow label="供应商" htmlFor="provider-preset">
+          <Select value={preset} disabled={Boolean(busy) || locked('base_url')} onValueChange={(id) => {
+            setPreset(id); setSynced([]); setFeedback(null)
+            const item = PRESETS.find((item) => item.id === id)
+            if (item && id !== 'custom') update({ base_url: item.base_url, ...(!locked('model') ? { model: item.model } : {}) })
+          }}><SelectTrigger id="provider-preset" className="settings-select"><SelectValue /></SelectTrigger><SelectContent>{PRESETS.map((item) => <SelectItem key={item.id} value={item.id} className="text-base">{item.label}</SelectItem>)}</SelectContent></Select>
+        </SettingRow>
+        <SettingRow label="服务地址" htmlFor="provider-url" locked={locked('base_url')}><Input id="provider-url" value={form.base_url ?? ''} disabled={locked('base_url')} placeholder="https://api.example.com/v1" spellCheck={false} onChange={(event) => { update({ base_url: event.target.value }); setPreset('custom'); setSynced([]) }} /></SettingRow>
+        <SettingRow label="API Key" htmlFor="provider-key" locked={locked('api_key')}><div className="settings-secret"><Input id="provider-key" type={showKey ? 'text' : 'password'} autoComplete="off" value={form.api_key ?? ''} disabled={locked('api_key')} placeholder={provider?.api_key_set ? '已配置，留空保持不变' : '输入 API Key'} onChange={(event) => update({ api_key: event.target.value })} /><button type="button" className="settings-icon-button" title={showKey ? '隐藏 API Key' : '显示 API Key'} aria-label={showKey ? '隐藏 API Key' : '显示 API Key'} onClick={() => setShowKey(!showKey)}>{showKey ? <EyeOff size={16} /> : <Eye size={16} />}</button></div></SettingRow>
+        <SettingRow label="模型" htmlFor="provider-model" locked={locked('model')}><div className="settings-input-action"><Input id="provider-model" list={modelListId} value={form.model ?? ''} disabled={locked('model')} placeholder="模型 ID" spellCheck={false} onChange={(event) => update({ model: event.target.value })} /><Button type="button" variant="outline" size="sm" onClick={() => void run('sync')}>{busy === 'sync' ? <Loader2 className="animate-spin" /> : <RefreshCw />}同步</Button></div><datalist id={modelListId}>{synced.map((model) => <option key={model} value={model} />)}</datalist></SettingRow>
+        {preset === 'opencode-go' && <a className="settings-external-link" href="https://opencode.ai/console" target="_blank" rel="noreferrer">OpenCode Console<ExternalLink size={13} /></a>}
+        <details className="settings-advanced"><summary>高级设置<ChevronDown size={15} /></summary><SettingRow label="Temperature" htmlFor="provider-temperature" locked={locked('temperature')}><Input id="provider-temperature" className="settings-number" type="number" min={0} max={2} step={0.1} value={form.temperature ?? 0.3} disabled={locked('temperature')} onChange={(event) => update({ temperature: event.target.value === '' ? undefined : Number(event.target.value) })} /></SettingRow><SettingRow label="报告 Token 用量" htmlFor="provider-usage"><Switch id="provider-usage" checked={Boolean(form.stream_usage)} disabled={Boolean(busy) || locked('stream_usage')} onCheckedChange={(stream_usage) => update({ stream_usage })} /></SettingRow></details>
+        <SettingRow label="另存为预设" htmlFor="provider-profile"><Input id="provider-profile" value={profileName} placeholder="预设名称（可选）" onChange={(event) => { setProfileName(event.target.value); onDirty(isDirty(form, event.target.value)); setFeedback(null) }} /></SettingRow>
+      </fieldset><Notice feedback={feedback} />
     </div>
-  )
+    <Footer status={dirty ? '有未保存的更改' : '所有更改已保存'}><Button variant="outline" size="sm" onClick={() => void run('test')} disabled={Boolean(busy) || !provider}>{busy === 'test' ? <Loader2 className="animate-spin" /> : <PlugZap />}测试连接</Button><Button size="sm" onClick={() => void run('save')} disabled={Boolean(busy) || !provider || !dirty}>{busy === 'save' ? <Loader2 className="animate-spin" /> : <Save />}保存</Button></Footer>
+  </>
 }
 
-function AboutRow({
-  label,
-  value,
-  mono,
-  tone,
-}: {
-  label: string
-  value: string | undefined
-  mono?: boolean
-  tone?: 'warning'
-}) {
-  return (
-    <div className="flex flex-col gap-0.5">
-      <span className="text-[15px] text-muted-foreground">{label}</span>
-      <span
-        className={cn(
-          'break-all text-[17px]',
-          mono && 'font-mono',
-          tone === 'warning' ? 'text-brand' : 'text-foreground',
-        )}
-      >
-        {value || '—'}
-      </span>
-    </div>
-  )
+function Panel({ id, active, title, children }: { id: Section; active: Section; title: string; children: ReactNode }) {
+  const panel = useRef<HTMLElement>(null)
+  useEffect(() => { if (id === active) panel.current?.querySelector('.settings-scroll')?.scrollTo(0, 0) }, [active, id])
+  return <section id={'settings-' + id} aria-label={title} hidden={id !== active} className="settings-panel" ref={panel}><header className="settings-panel-header"><h2>{title}</h2></header>{children}</section>
 }
-
-function SectionButton({
-  active,
-  icon: Icon,
-  badge,
-  onClick,
-  children,
-}: {
-  active: boolean
-  icon: typeof Plug
-  badge?: number
-  onClick: () => void
-  children: React.ReactNode
-}) {
-  return (
-    <button
-      type="button"
-      onClick={onClick}
-      className={cn(
-        'flex items-center gap-2.5 rounded-lg px-3 py-2 text-[17px] font-medium transition-colors',
-        active
-          ? 'bg-secondary text-foreground'
-          : 'text-muted-foreground hover:bg-secondary/60 hover:text-foreground',
-      )}
-    >
-      <Icon className="h-4 w-4 shrink-0" />
-      <span className="min-w-0 flex-1 text-left">{children}</span>
-      {badge ? <Badge variant="info">{badge}</Badge> : null}
-    </button>
-  )
+function Footer({ status, children }: { status: string; children?: ReactNode }) {
+  return <footer className="settings-footer"><span className="settings-save-status">{status}</span>{children}</footer>
 }
-
-/** Feishu channel setup: credentials live in the settings table; the
- * long-connection channel starts with the process, so a credential change
- * takes effect after a restart. */
-function FeishuSection({
-  feishu,
-  onSave,
-  onDone,
-}: {
-  feishu: FeishuChannelStatus | null
-  onSave: (app_id: string, app_secret: string) => Promise<void>
-  onDone: (note: string) => void
-}) {
-  const [appId, setAppId] = useState(feishu?.app_id ?? '')
-  const [secret, setSecret] = useState('')
-  const [error, setError] = useState('')
+function SettingRow({ label, htmlFor, locked, children }: { label: string; htmlFor: string; locked?: boolean; children: ReactNode }) {
+  return <div className="settings-row"><div className="settings-row-label"><label htmlFor={htmlFor}>{label}</label>{locked && <span title="由环境变量管理" aria-label="由环境变量管理"><LockKeyhole size={13} /></span>}</div><div className="settings-row-control">{children}</div></div>
+}
+function InfoRow({ label, value }: { label: string; value?: string }) {
+  return <div className="settings-info-row"><span>{label}</span><span>{value || '未设置'}</span></div>
+}
+function Notice({ feedback }: { feedback: Feedback }) {
+  if (!feedback) return null
+  return <div role={feedback.kind === 'error' ? 'alert' : 'status'} className={cn('settings-notice', feedback.kind === 'error' ? 'is-error' : 'is-success')}>{feedback.kind === 'success' ? <Check size={16} /> : <Info size={16} />}<span>{feedback.text}</span></div>
+}
+function ProfileRowView({ row, active, onApply, onDelete, onBusy }: { row: ProfileRow; active: boolean; onApply: () => Promise<unknown>; onDelete: () => Promise<unknown>; onBusy: (busy: boolean) => void }) {
+  const [confirming, setConfirming] = useState(false)
   const [busy, setBusy] = useState(false)
-
+  const [feedback, setFeedback] = useState<Feedback>(null)
+  const run = async (action: () => Promise<unknown>) => {
+    if (busy) return
+    setBusy(true); onBusy(true); setFeedback(null)
+    try { await action(); setConfirming(false) } catch (error) { setFeedback({ kind: 'error', text: describeError(error) }) } finally { setBusy(false); onBusy(false) }
+  }
+  return <div className="settings-profile"><div className="settings-profile-heading"><div><h3>{row.name}{active && <span className="settings-active-label"><Check size={12} />当前</span>}</h3><p>{row.model || '未设置模型'}</p></div><div className="settings-profile-actions">{confirming ? <><Button size="sm" variant="ghost" disabled={busy} onClick={() => setConfirming(false)}>取消</Button><Button size="sm" variant="destructive" disabled={busy} onClick={() => void run(onDelete)}>确认删除</Button></> : <><Button size="sm" variant="outline" disabled={active || busy} onClick={() => void run(onApply)}>{busy ? <Loader2 className="animate-spin" /> : <Check />}{active ? '已启用' : '启用'}</Button><button className="settings-icon-button" type="button" title={'删除 ' + row.name} aria-label={'删除 ' + row.name} disabled={busy} onClick={() => setConfirming(true)}><Trash2 size={16} /></button></>}</div></div><p className="settings-profile-url">{row.base_url || '未设置服务地址'}</p><span className="settings-profile-key"><KeyRound size={12} />{row.api_key_set ? 'Key 已配置' : '使用当前 Key'}</span><Notice feedback={feedback} /></div>
+}
+function ChannelSection({ feishu, onSave, onDirty, onBusy }: { feishu: FeishuChannelStatus | null; onSave: Props['onSaveFeishu'] } & FormEvents) {
+  const [appId, setAppId] = useState(feishu?.app_id ?? '')
+  const [baseline, setBaseline] = useState(feishu?.app_id ?? '')
+  const [secret, setSecret] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [feedback, setFeedback] = useState<Feedback>(null)
+  const dirty = appId !== baseline || Boolean(secret)
+  const change = (nextId: string, nextSecret: string) => { setAppId(nextId); setSecret(nextSecret); setFeedback(null); onDirty(nextId !== baseline || Boolean(nextSecret)) }
   const submit = async (event: React.FormEvent) => {
     event.preventDefault()
     if (busy || !appId.trim() || !secret) return
-    setBusy(true)
-    setError('')
-    try {
-      await onSave(appId.trim(), secret)
-      setSecret('')
-      onDone('飞书渠道已保存，重启 steward web 后生效')
-    } catch (cause) {
-      setError(cause instanceof Error ? cause.message : String(cause))
-    } finally {
-      setBusy(false)
-    }
+    setBusy(true); onBusy(true); setFeedback(null)
+    try { await onSave(appId.trim(), secret); setAppId(appId.trim()); setBaseline(appId.trim()); setSecret(''); onDirty(false); setFeedback({ kind: 'success', text: '飞书配置已保存，重启服务后生效。' }) } catch (error) { setFeedback({ kind: 'error', text: describeError(error) }) } finally { setBusy(false); onBusy(false) }
   }
-
-  return (
-    <form className="grid gap-4" onSubmit={submit}>
-      <div className="rounded-md border border-border border-l-4 border-l-info bg-info-soft/60 px-3 py-2 text-[16px] leading-relaxed text-foreground">
-        <p className="font-semibold">接入步骤（飞书开放平台 open.feishu.cn）</p>
-        <p>1. 创建企业自建应用，开启「机器人」能力</p>
-        <p>2. 事件与回调：订阅方式选「长连接」，添加事件 im.message.receive_v1</p>
-        <p>3. 回调配置（长连接）订阅 card.action.trigger，并开启「交互式卡片」</p>
-        <p>4. 权限：im:message 收发消息、cardkit:card:write（更新卡片）</p>
-        <p>5. 创建版本并发布——版本不发布机器人什么都收不到</p>
-      </div>
-
-      <div className="flex items-center gap-2 text-[16px]">
-        <span className="text-muted-foreground">状态</span>
-        {feishu?.running ? (
-          <Badge variant="success">已连接</Badge>
-        ) : feishu?.configured ? (
-          <Badge variant="warning">已配置，未运行</Badge>
-        ) : (
-          <Badge variant="info">未配置</Badge>
-        )}
-      </div>
-      {feishu?.error ? (
-        <p className="whitespace-pre-wrap break-words font-mono text-[15px] text-brand">{feishu.error}</p>
-      ) : null}
-
-      <Field label="App ID" hint="cli_ 开头，凭证与基础信息页">
-        <Input
-          value={appId}
-          placeholder="cli_xxxxxxxx"
-          autoComplete="off"
-          onChange={(event) => setAppId(event.target.value)}
-        />
-      </Field>
-
-      <Field
-        label="App Secret"
-        hint={feishu?.configured ? '已配置，留空表示保持不变' : '仅生成时展示一次'}
-      >
-        <Input
-          type="password"
-          autoComplete="new-password"
-          value={secret}
-          placeholder={feishu?.configured ? '••••••••' : ''}
-          onChange={(event) => setSecret(event.target.value)}
-        />
-      </Field>
-
-      {error ? (
-        <p className="rounded-md border border-border border-l-4 border-l-brand bg-brand-soft px-3 py-2 text-[17px] text-foreground">
-          {error}
-        </p>
-      ) : null}
-
-      <Button type="submit" disabled={busy || !appId.trim() || !secret}>
-        {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : null}
-        保存
-      </Button>
-      <p className="text-[15px] text-muted-foreground">
-        保存后写入本地数据库；飞书会话通过长连接接收消息，无需公网地址。
-      </p>
-    </form>
-  )
+  return <form className="settings-section-form" onSubmit={submit}><div className="settings-scroll"><div className="settings-channel-heading"><Rss size={19} /><h3>飞书</h3><span className={cn('settings-status-dot', feishu?.running && 'is-connected')} /><span>{feishu?.running ? '已连接' : feishu?.configured ? '已配置' : '未配置'}</span></div><fieldset disabled={busy} className="settings-fields"><SettingRow label="App ID" htmlFor="feishu-id"><Input id="feishu-id" value={appId} placeholder="cli_xxxxxxxx" onChange={(event) => change(event.target.value, secret)} /></SettingRow><SettingRow label="App Secret" htmlFor="feishu-secret"><Input id="feishu-secret" type="password" autoComplete="new-password" value={secret} placeholder="输入 App Secret" onChange={(event) => change(appId, event.target.value)} /></SettingRow></fieldset><a className="settings-external-link" href="https://open.feishu.cn/" target="_blank" rel="noreferrer">飞书开放平台<ExternalLink size={13} /></a><Notice feedback={feedback || (feishu?.error ? { kind: 'error', text: feishu.error } : null)} /></div><Footer status={dirty ? '有未保存的更改' : '所有更改已保存'}><Button type="submit" size="sm" disabled={busy || !appId.trim() || !secret}>{busy ? <Loader2 className="animate-spin" /> : <Save />}保存</Button></Footer></form>
 }
-
-/** Change the current account's password. The backend re-checks the current
- * one; new passwords need at least 8 characters. */
-function AccountSection({
-  user,
-  onChange,
-  onDone,
-}: {
-  user: string
-  onChange: (current: string, next: string) => Promise<void>
-  onDone: (note: string) => void
-}) {
-  const [current, setCurrent] = useState('')
-  const [next, setNext] = useState('')
-  const [confirm, setConfirm] = useState('')
-  const [error, setError] = useState('')
+function AccountSection({ user, onChange, onDirty, onBusy }: { user: string; onChange: Props['onChangePassword'] } & FormEvents) {
+  const [values, setValues] = useState({ current: '', next: '', confirm: '' })
   const [busy, setBusy] = useState(false)
-
+  const [feedback, setFeedback] = useState<Feedback>(null)
+  const dirty = Object.values(values).some(Boolean)
+  const change = (field: keyof typeof values, value: string) => { const next = { ...values, [field]: value }; setValues(next); onDirty(Object.values(next).some(Boolean)); setFeedback(null) }
   const submit = async (event: React.FormEvent) => {
     event.preventDefault()
     if (busy) return
-    if (next !== confirm) {
-      setError('两次输入的新密码不一致')
-      return
-    }
-    setBusy(true)
-    setError('')
-    try {
-      await onChange(current, next)
-      setCurrent('')
-      setNext('')
-      setConfirm('')
-      onDone('密码已修改')
-    } catch (cause) {
-      setError(cause instanceof Error ? cause.message : String(cause))
-    } finally {
-      setBusy(false)
-    }
+    if (values.next.length < 8) return setFeedback({ kind: 'error', text: '新密码至少需要 8 个字符。' })
+    if (values.next !== values.confirm) return setFeedback({ kind: 'error', text: '两次输入的新密码不一致。' })
+    setBusy(true); onBusy(true); setFeedback(null)
+    try { await onChange(values.current, values.next); setValues({ current: '', next: '', confirm: '' }); onDirty(false); setFeedback({ kind: 'success', text: '密码已更新。' }) } catch (error) { setFeedback({ kind: 'error', text: describeError(error) }) } finally { setBusy(false); onBusy(false) }
   }
-
-  return (
-    <form className="grid gap-4" onSubmit={submit}>
-      <p className="text-[17px] text-muted-foreground">
-        当前账号 <span className="font-mono text-foreground">{user}</span>
-      </p>
-
-      <Field label="当前密码">
-        <Input
-          type="password"
-          autoComplete="current-password"
-          value={current}
-          onChange={(event) => setCurrent(event.target.value)}
-        />
-      </Field>
-
-      <Field label="新密码" hint="至少 8 个字符">
-        <Input
-          type="password"
-          autoComplete="new-password"
-          value={next}
-          onChange={(event) => setNext(event.target.value)}
-        />
-      </Field>
-
-      <Field label="确认新密码">
-        <Input
-          type="password"
-          autoComplete="new-password"
-          value={confirm}
-          onChange={(event) => setConfirm(event.target.value)}
-        />
-      </Field>
-
-      {error ? (
-        <p className="rounded-md border border-border border-l-4 border-l-brand bg-brand-soft px-3 py-2 text-[17px] text-foreground">
-          {error}
-        </p>
-      ) : null}
-
-      <Button type="submit" disabled={busy || !current || !next || !confirm}>
-        {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : null}
-        修改密码
-      </Button>
-    </form>
-  )
-}
-
-function matchPreset(base_url: string): string {
-  const found = PRESETS.find((item) => item.base_url === base_url)
-  return found?.id ?? 'custom'
-}
-
-function Field({
-  label,
-  hint,
-  locked,
-  envName,
-  children,
-}: {
-  label: string
-  hint?: string
-  locked?: boolean
-  envName?: string
-  children: React.ReactNode
-}) {
-  return (
-    <div className="grid gap-1.5">
-      <div className="flex items-baseline justify-between">
-        <Label>{label}</Label>
-        {hint ? <span className="text-[15px] text-muted-foreground">{hint}</span> : null}
-      </div>
-      {children}
-      {locked ? (
-        <span className="text-[15px] text-brand">
-          {envName
-            ? `由环境变量 ${envName} 锁定：删除或留空该变量并重启 steward web 后即可修改`
-            : '该字段由环境变量锁定，此处修改不会生效'}
-        </span>
-      ) : null}
-    </div>
-  )
-}
-
-function ProfileCard({
-  row,
-  active,
-  onApply,
-  onDelete,
-}: {
-  row: ProfileRow
-  active: boolean
-  onApply: () => Promise<unknown>
-  onDelete: () => Promise<unknown>
-}) {
-  const [confirming, setConfirming] = useState(false)
-  const [busy, setBusy] = useState(false)
-
-  const run = async (action: () => Promise<unknown>) => {
-    setBusy(true)
-    try {
-      await action()
-    } finally {
-      setBusy(false)
-      setConfirming(false)
-    }
-  }
-
-  return (
-    <Card className={cn('shadow-none', active && 'border-info/50 bg-info-soft/40')}>
-      <CardHeader className="grid gap-1.5 pb-0 sm:grid-cols-[1fr_auto] sm:items-center">
-        <CardTitle className="flex flex-wrap items-center gap-2.5">
-          <Plug className={cn('h-4 w-4', active ? 'text-info' : 'text-muted-foreground')} />
-          <span className="font-mono text-[19px]">{row.name}</span>
-          {active ? <Badge variant="info">当前</Badge> : null}
-        </CardTitle>
-        <div className="flex items-center gap-2">
-          <Button
-            size="sm"
-            variant={active ? 'outline' : 'default'}
-            disabled={active || busy}
-            onClick={() => run(onApply)}
-          >
-            {active ? '已启用' : '启用'}
-          </Button>
-          <Button
-            size="sm"
-            variant="ghost"
-            disabled={busy}
-            className={cn(confirming && 'text-brand')}
-            onClick={() => (confirming ? run(onDelete) : setConfirming(true))}
-          >
-            {confirming ? (
-              '确认删除'
-            ) : (
-              <>
-                <Trash2 className="h-4 w-4" />
-                删除
-              </>
-            )}
-          </Button>
-        </div>
-      </CardHeader>
-      <CardContent className="grid gap-x-8 gap-y-3 pt-3 sm:grid-cols-3">
-        <div className="flex flex-col gap-1">
-          <span className="text-[16px] text-muted-foreground">Base URL</span>
-          <span className="break-all font-mono text-[16px] text-foreground">{row.base_url || '—'}</span>
-        </div>
-        <div className="flex flex-col gap-1">
-          <span className="text-[16px] text-muted-foreground">模型</span>
-          <span className="font-mono text-[17px] text-foreground">{row.model || '—'}</span>
-        </div>
-        <div className="flex flex-col gap-1">
-          <span className="text-[16px] text-muted-foreground">API Key</span>
-          {row.api_key_set ? (
-            <Badge variant="success">
-              <KeyRound className="h-3.5 w-3.5" />
-              已配置
-            </Badge>
-          ) : (
-            <Badge variant="warning">
-              <FileClock className="h-3.5 w-3.5" />
-              复用当前 key
-            </Badge>
-          )}
-        </div>
-      </CardContent>
-    </Card>
-  )
+  return <form className="settings-section-form" onSubmit={submit}><div className="settings-scroll"><InfoRow label="当前账号" value={user} /><h3 className="settings-group-title">修改密码</h3><fieldset className="settings-fields" disabled={busy}><SettingRow label="当前密码" htmlFor="account-current"><Input id="account-current" type="password" autoComplete="current-password" value={values.current} onChange={(event) => change('current', event.target.value)} /></SettingRow><SettingRow label="新密码" htmlFor="account-next"><Input id="account-next" type="password" autoComplete="new-password" placeholder="至少 8 个字符" value={values.next} onChange={(event) => change('next', event.target.value)} /></SettingRow><SettingRow label="确认新密码" htmlFor="account-confirm"><Input id="account-confirm" type="password" autoComplete="new-password" value={values.confirm} onChange={(event) => change('confirm', event.target.value)} /></SettingRow></fieldset><Notice feedback={feedback} /></div><Footer status={dirty ? '有未保存的更改' : '所有更改已保存'}><Button type="submit" size="sm" disabled={busy || !values.current || !values.next || !values.confirm}>{busy ? <Loader2 className="animate-spin" /> : <KeyRound />}更新密码</Button></Footer></form>
 }

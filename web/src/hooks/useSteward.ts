@@ -102,6 +102,14 @@ export function useSteward() {
           setBusy(false)
           void refreshSessions()
           break
+        case 'task_complete':
+          void refreshSessions()
+          if (sessionRef.current === event.session_id) void reloadCurrent()
+          break
+        case 'task_error':
+          setNote(`定时任务「${event.task_name}」执行失败：${event.error}`)
+          void refreshSessions()
+          break
         case 'error':
           setNote('出错了')
           break
@@ -319,7 +327,7 @@ export function useSteward() {
     return result
   }, [])
 
-  const testProvider = useCallback(async () => api.testProvider(), [])
+  const testProvider = useCallback(async (update: ProviderUpdate = {}) => api.testProvider(update), [])
 
   const syncModels = useCallback(
     (baseUrl?: string, apiKey?: string) => api.syncModels(baseUrl, apiKey),
