@@ -45,6 +45,7 @@ from steward.providers.base import Provider, ProviderError, ProviderResult
 from steward.providers.endpoints import normalize_base_url
 from steward.providers.gateways import gateway_headers
 from steward.providers.openai_compat import stream_chat
+from steward.scheduler.actions import create_task, update_task
 from steward.scheduler.cron import next_run, parse_cron
 from steward.scheduler.engine import SchedulerEngine
 from steward.scheduler.store import TaskStore
@@ -566,34 +567,11 @@ class WebService:
 
     def create_scheduled_task(self, name: str, cron: str, prompt: str) -> dict[str, Any]:
         """Create a new scheduled task. Validates cron and computes first run."""
-        name, cron, prompt = name.strip(), cron.strip(), prompt.strip()
-        if not name or not prompt:
-            raise ValueError("task name and prompt must not be empty")
-        cron_expr = parse_cron(cron)
-        now = datetime.now()
-        next_dt = next_run(cron_expr, now)
-        next_run_str = next_dt.strftime("%Y-%m-%d %H:%M:%S")
-        return self.task_store.create(name, cron, prompt, next_run_at=next_run_str)
+        return create_task(self.task_store, name, cron, prompt)
 
     def update_scheduled_task(self, task_id: str, updates: dict[str, Any]) -> dict[str, Any] | None:
         """Update a scheduled task. Recomputes next_run when cron changes."""
-        task = self.task_store.get(task_id)
-        if task is None:
-            return None
-        updates = dict(updates)
-        for field in ("name", "cron", "prompt"):
-            if field in updates:
-                value = updates[field]
-                if not isinstance(value, str) or not value.strip():
-                    raise ValueError(f"task {field} must not be empty")
-                updates[field] = value.strip()
-        if "cron" in updates or updates.get("enabled"):
-            cron_expr = parse_cron(updates.get("cron", task["cron"]))
-            next_dt = next_run(cron_expr, datetime.now())
-            updates["next_run_at"] = next_dt.strftime("%Y-%m-%d %H:%M:%S")
-        if "enabled" in updates:
-            updates["enabled"] = 1 if updates["enabled"] else 0
-        return self.task_store.update(task_id, updates)
+        return update_task(self.task_store, task_id, updates)
 
     def delete_scheduled_task(self, task_id: str) -> bool:
         """Delete a scheduled task."""
@@ -623,6 +601,9 @@ class WebService:
     def resolve_approval(self, approval_id: str, decision: str) -> bool:
         return self.approvals.resolve(approval_id, decision)
 
+    def clear_tool_approvals(self) -> None:
+        self._always_allow.clear()
+
     # -- approvals (shared with the channels) ----------------------------
 
     def create_approval(self, name: str, args: dict[str, Any]) -> Any:
@@ -636,10 +617,11 @@ class WebService:
         return self._publish(payload)
 
     def is_always_allowed(self, name: str) -> bool:
-        return name in self._always_allow
+        return name in self._always_allow and self.config.tool_policies.get(name) != "ask"
 
     def remember_always_allowed(self, name: str) -> None:
-        self._always_allow.add(name)
+        if self.config.tool_policies.get(name) != "ask":
+            self._always_allow.add(name)
 
     # -- channels -------------------------------------------------------
 
@@ -700,6 +682,7 @@ class WebService:
                 on_event=on_event,
                 approver=approver,
                 provider=self._provider,
+                run_task=self.scheduler.run_now,
             )
             await runner.run_turn(session_id, text)
         except asyncio.CancelledError:
@@ -737,7 +720,7 @@ class WebService:
             self._publish({"type": "idle"})
 
     async def _approve(self, name: str, args: dict[str, Any]) -> bool:
-        if name in self._always_allow:
+        if self.is_always_allowed(name):
             return True
         approval = self.approvals.create(name, args)
         self._publish({"type": "approval_request", **approval.to_dict()})
@@ -766,7 +749,7 @@ class WebService:
             },
         )
         if decision == DECISION_ALWAYS:
-            self._always_allow.add(name)
+            self.remember_always_allowed(name)
         return allowed
 
     def _emit_event(self, event: AgentEvent) -> None:

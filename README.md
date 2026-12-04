@@ -107,6 +107,18 @@ Sync models to pick an ID, or enter it manually when the provider does not expos
 
 The supported protocol is Chat Completions, including streamed output, tool calls, and gateways returning ordinary JSON completions. Agent tools require a model supporting `tools`. Responses-only and native Anthropic endpoints require a Chat Completions compatibility endpoint.
 
+## Built-In Tools
+
+Settings > Tools manages nine built-ins: directory listing, file reading,
+file search, file writing, text editing, shell execution, webpage reading,
+web search, and scheduled tasks. Each can be disabled or set to require
+confirmation on every call. Global read-only restrictions still apply.
+
+Web search uses Brave Search: set its API key in tool settings or through
+STEWARD_SEARCH_API_KEY. Without a key, web search is omitted from the model's
+tool list. Public webpage reading requires no search key. See
+[Built-In Tools](docs/builtin-tools.md) for arguments, limits and permissions.
+
 ## Scheduled Tasks
 
 Open scheduled tasks from the sidebar to create, edit, enable, disable, delete, or run a task immediately. Five-field cron expressions use the server's local timezone: `0 9 * * *` runs daily at 09:00. Sunday accepts `0` or `7`; when both day-of-month and weekday are restricted, either can match.

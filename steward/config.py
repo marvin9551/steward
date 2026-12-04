@@ -39,6 +39,8 @@ STORED_KEYS: tuple[str, ...] = (
     "permission",
     "feishu_app_id",
     "feishu_app_secret",
+    "tool_policies",
+    "search_api_key",
 )
 
 ENV_MAP = {
@@ -48,6 +50,7 @@ ENV_MAP = {
     "STEWARD_WORKSPACE": "workspace",
     "STEWARD_DATA_DIR": "data_dir",
     "STEWARD_PERMISSION": "permission",
+    "STEWARD_SEARCH_API_KEY": "search_api_key",
 }
 
 
@@ -74,6 +77,8 @@ class Config:
     permission: str = "workspace-write"
     auto_approve: bool = False
     show_reasoning: bool = False
+    tool_policies: dict[str, str] = field(default_factory=dict)
+    search_api_key: str = ""
     # Feishu channel credentials (optional; empty disables the channel).
     feishu_app_id: str = ""
     feishu_app_secret: str = ""
@@ -100,6 +105,13 @@ class Config:
 
 def _coerce(name: str, value: Any, current: object) -> object:
     """Convert a stored/env value to the dataclass field's type."""
+    if name == "tool_policies":
+        if not isinstance(value, dict):
+            raise ValueError("tool_policies must be an object")
+        policies = cast(dict[str, object], value)
+        if any(policy not in ("default", "ask", "disabled") for policy in policies.values()):
+            raise ValueError("invalid tool policy")
+        return dict(policies)
     if isinstance(current, bool):
         return bool(value)
     if isinstance(current, int):

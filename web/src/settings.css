@@ -92,6 +92,10 @@
 .settings-confirm.settings-confirm { width: min(420px, calc(100vw - 32px)); border-radius: 10px; padding: 24px; }
 .settings-confirm h2 { font-size: 19px; }
 .settings-confirm p { font-size: 16px; }
+.settings-tool { padding: 16px 0; border-bottom: 1px solid hsl(var(--border)); }
+.settings-tool-heading, .settings-tool-options { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.settings-tool-description { margin: 6px 0 12px; color: hsl(var(--muted-foreground)); font-size: 14px; overflow-wrap: anywhere; }
+.settings-dialog .settings-tool-policy { width: 154px; flex-shrink: 0; }
 @media (max-width: 767px) {
   .settings-dialog.settings-dialog { width: 100%; height: var(--app-height, 100dvh); top: 0; left: 0; transform: none; grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); border: 0; border-radius: 0; animation: none; padding-top: env(safe-area-inset-top); padding-bottom: env(safe-area-inset-bottom); }
   .settings-sidebar { padding: 16px 0 0; border-right: 0; border-bottom: 1px solid hsl(var(--border)); }
@@ -109,5 +113,6 @@
   .settings-footer .settings-save-status { flex-basis: 100%; font-size: 12px; }
   .settings-info-row { grid-template-columns: minmax(0, 1fr); gap: 6px; }
   .settings-profile-heading { flex-direction: column; gap: 10px; }
+  .settings-tool-options { flex-wrap: wrap; }
   .settings-dialog .settings-footer button, .settings-dialog .settings-input-action button, .settings-dialog .settings-profile-actions button { min-height: 44px; }
 }

@@ -28,6 +28,7 @@ from pydantic import BaseModel
 from steward import __version__
 from steward.config import Config, persist_stored
 from steward.providers.base import Provider
+from steward.tools.settings import tool_settings, validate_settings
 from steward.web.auth import SESSION_COOKIE, TOKEN_TTL_SECONDS
 from steward.web.service import Busy, UnknownSession, WebService
 
@@ -117,6 +118,11 @@ class ScheduledTaskUpdate(BaseModel):
 class FeishuChannelUpdate(BaseModel):
     app_id: str
     app_secret: str
+
+
+class ToolSettingsUpdate(BaseModel):
+    policies: dict[str, str]
+    search_api_key: str | None = None
 
 
 def get_service(request: Request) -> WebService:
@@ -344,6 +350,26 @@ def create_app(
             return {"permission": service.set_permission(body.mode)}
         except ValueError as exc:
             raise HTTPException(400, str(exc)) from None
+
+    # -- tool settings --------------------------------------------------
+
+    @app.get("/api/tools")
+    async def get_tools(service: WebService = ServiceDep, user: str = UserDep) -> dict[str, Any]:
+        return tool_settings(service.config)
+
+    @app.post("/api/tools")
+    async def set_tools(body: ToolSettingsUpdate, service: WebService = ServiceDep, user: str = UserDep) -> dict[str, Any]:
+        try:
+            updates = validate_settings(body.policies, body.search_api_key, service.config)
+        except ValueError as exc:
+            raise HTTPException(400, str(exc)) from None
+        persist_stored(service.config, service.store, updates)
+        for key, value in updates.items():
+            setattr(service.config, key, value)
+        # Invalidate remembered approvals whenever tool permissions change.
+        service.clear_tool_approvals()
+        service.store.append_log("INFO", "system", "config.tools", "更新内置工具配置", detail={"policies": body.policies})
+        return tool_settings(service.config)
 
     # -- provider settings ----------------------------------------------
 

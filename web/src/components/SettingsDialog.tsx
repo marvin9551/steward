@@ -1,5 +1,6 @@
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react'
-import { Check, ChevronDown, ExternalLink, Eye, EyeOff, Info, KeyRound, Layers, Loader2, LockKeyhole, Plug, PlugZap, RefreshCw, Rss, Save, Trash2, UserRound } from 'lucide-react'
+import { Check, ChevronDown, ExternalLink, Eye, EyeOff, Info, KeyRound, Layers, Loader2, LockKeyhole, Plug, PlugZap, RefreshCw, Rss, Save, Trash2, UserRound, Wrench } from 'lucide-react'
+import { ToolsSection } from '@/components/ToolsSection'
 
 import type { FeishuChannelStatus, ModelSyncResult, ProfileRow, Profiles, ProviderProbe, ProviderSettings, ProviderUpdate, Status } from '@/lib/api'
 import { Button } from '@/components/ui/button'
@@ -41,6 +42,7 @@ const PRESETS = [
 const SECTIONS = [
   { id: 'provider', label: '供应商', icon: Plug },
   { id: 'profiles', label: '供应商预设', icon: Layers },
+  { id: 'tools', label: '工具', icon: Wrench },
   { id: 'channel', label: '渠道', icon: Rss },
   { id: 'account', label: '账号', icon: UserRound },
   { id: 'about', label: '关于', icon: Info },
@@ -84,6 +86,7 @@ export function SettingsDialog(props: Props) {
             <div className="settings-scroll">{profiles.profiles.length ? profiles.profiles.map((row) => <ProfileRowView key={row.name} row={row} active={profiles.active === row.name} onApply={() => props.onApplyProfile(row.name)} onDelete={() => props.onDeleteProfile(row.name)} onBusy={setBusy} />) : <div className="settings-empty"><Layers size={28} /><p>暂无供应商预设</p><Button size="sm" variant="outline" onClick={() => setSection('provider')}><Plug />添加供应商</Button></div>}</div>
             <Footer status={profiles.profiles.length + ' 个预设'} />
           </Panel>
+          <Panel id="tools" active={section} title="内置工具"><ToolsSection {...formEvents('tools')} /></Panel>
           <Panel id="channel" active={section} title="渠道"><ChannelSection feishu={props.feishu} onSave={props.onSaveFeishu} {...formEvents('channel')} /></Panel>
           <Panel id="account" active={section} title="账号"><AccountSection user={props.user} onChange={props.onChangePassword} {...formEvents('account')} /></Panel>
           <Panel id="about" active={section} title="关于">

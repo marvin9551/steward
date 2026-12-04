@@ -14,7 +14,7 @@ from steward.tools.base import ToolContext, tool
 MAX_READ_LINES = 400
 
 
-def _resolve(ctx: ToolContext, raw: str, *, write: bool) -> Path:
+def resolve_path(ctx: ToolContext, raw: str, *, write: bool) -> Path:
     if not raw:
         raise ValueError("path must be a non-empty string")
     candidate = Path(raw).expanduser()
@@ -28,7 +28,7 @@ def _resolve(ctx: ToolContext, raw: str, *, write: bool) -> Path:
     return resolved
 
 
-def _relative(ctx: ToolContext, path: Path) -> str:
+def relative_path(ctx: ToolContext, path: Path) -> str:
     try:
         return str(path.relative_to(ctx.workspace.resolve()))
     except ValueError:
@@ -50,7 +50,7 @@ def _relative(ctx: ToolContext, path: Path) -> str:
     },
 )
 def read_file(ctx: ToolContext, path: str, offset: int = 1, limit: int = 200) -> str:
-    target = _resolve(ctx, path, write=False)
+    target = resolve_path(ctx, path, write=False)
     if not target.is_file():
         return f"ERROR: no such file: {path}"
     lines = target.read_text(encoding="utf-8", errors="replace").splitlines()
@@ -77,11 +77,11 @@ def read_file(ctx: ToolContext, path: str, offset: int = 1, limit: int = 200) ->
     },
 )
 def write_file(ctx: ToolContext, path: str, content: str) -> str:
-    target = _resolve(ctx, path, write=True)
+    target = resolve_path(ctx, path, write=True)
     target.parent.mkdir(parents=True, exist_ok=True)
     data = str(content)
     target.write_text(data, encoding="utf-8")
-    return f"wrote {len(data)} chars to {_relative(ctx, target)}"
+    return f"wrote {len(data)} chars to {relative_path(ctx, target)}"
 
 
 @tool(
@@ -104,7 +104,7 @@ def edit_file(
 ) -> str:
     if not old:
         return "ERROR: old must not be empty; include the text to replace"
-    target = _resolve(ctx, path, write=True)
+    target = resolve_path(ctx, path, write=True)
     if not target.is_file():
         return f"ERROR: no such file: {path}"
     text = target.read_text(encoding="utf-8")
@@ -115,7 +115,7 @@ def edit_file(
         return f"ERROR: old string matches {count} times; add context or set replace_all"
     updated = text.replace(old, new) if replace_all else text.replace(old, new, 1)
     target.write_text(updated, encoding="utf-8")
-    return f"replaced {count if replace_all else 1} occurrence(s) in {_relative(ctx, target)}"
+    return f"replaced {count if replace_all else 1} occurrence(s) in {relative_path(ctx, target)}"
 
 
 @tool(
@@ -129,7 +129,7 @@ def edit_file(
     },
 )
 def list_dir(ctx: ToolContext, path: str = ".") -> str:
-    target = _resolve(ctx, path, write=False)
+    target = resolve_path(ctx, path, write=False)
     if not target.is_dir():
         return f"ERROR: not a directory: {path}"
     entries = sorted(target.iterdir(), key=lambda p: (p.is_file(), p.name.lower()))

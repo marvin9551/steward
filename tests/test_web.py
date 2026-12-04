@@ -14,7 +14,7 @@ import httpx
 
 import steward.web.stream as _stream_module
 from steward import __version__
-from steward.config import Config
+from steward.config import Config, apply_stored
 from steward.core.events import (
     Notice,
     ReasoningDelta,
@@ -955,6 +955,34 @@ class TestHttpSurface(unittest.TestCase):
         self.assertEqual(self.client.post(url + "/run").status_code, 200)
         self.assertEqual(self.client.delete(url).status_code, 200)
         self.assertEqual(self.client.delete(url).status_code, 404)
+
+    def test_tool_settings_roundtrip_and_redaction(self) -> None:
+        initial = _json(self.client.get("/api/tools"))
+        self.assertEqual(len(cast(list[Payload], initial["tools"])), 9)
+        response = self.client.post("/api/tools", json={"policies": {"fetch_url": "disabled", "read_file": "ask"}, "search_api_key": "search-secret"})
+        self.assertEqual(response.status_code, 200)
+        self.assertNotIn("search-secret", response.text)
+        saved = _json(self.client.get("/api/tools"))
+        tools = {str(row["name"]): row for row in cast(list[Payload], saved["tools"])}
+        self.assertFalse(tools["fetch_url"]["available"])
+        self.assertTrue(tools["web_search"]["available"])
+        self.assertEqual(tools["read_file"]["policy"], "ask")
+        fresh = Config()
+        apply_stored(fresh, self.service.store)
+        self.assertEqual(fresh.tool_policies["fetch_url"], "disabled")
+        self.assertEqual(fresh.search_api_key, "search-secret")
+        self.assertEqual(self.client.post("/api/tools", json={"policies": {}, "search_api_key": ""}).status_code, 200)
+        self.assertFalse(_json(self.client.get("/api/tools"))["search_api_key_set"])
+
+    def test_tool_settings_validation_and_auth(self) -> None:
+        for policies in ({"unknown": "default"}, {"read_file": "always-allow"}):
+            self.assertEqual(self.client.post("/api/tools", json={"policies": policies}).status_code, 400)
+        self.config.env_overrides.append("search_api_key")
+        self.assertEqual(self.client.post("/api/tools", json={"policies": {}, "search_api_key": "new"}).status_code, 400)
+        self.assertEqual(self.client.post("/api/tools", json={"policies": {"read_file": "ask"}}).status_code, 200)
+        self.client.post("/api/logout")
+        self.assertEqual(self.client.get("/api/tools").status_code, 401)
+        self.assertEqual(self.client.post("/api/tools", json={"policies": {}}).status_code, 401)
 
     def test_invalid_scheduled_tasks_return_errors(self) -> None:
         for body in (

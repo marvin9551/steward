@@ -19,6 +19,8 @@ prompt, a web approval card, or a test.
 
 from __future__ import annotations
 
+from typing import Any
+
 READ_ONLY = "read-only"
 WORKSPACE_WRITE = "workspace-write"
 FULL = "full"
@@ -36,11 +38,14 @@ ASK = "ask"
 DENY = "deny"
 
 
-def decide(mode: str, tool_name: str) -> str:
+def decide(mode: str, tool_name: str, args: dict[str, Any] | None = None) -> str:
     mode = ALIASES.get(mode, mode)
+    mutates = tool_name in WRITE_TOOLS | EXEC_TOOLS or (
+        tool_name == "scheduled_tasks" and (args or {}).get("action", "list") != "list"
+    )
     if mode == FULL:
         return ALLOW
     if mode == READ_ONLY:
-        return DENY if tool_name in WRITE_TOOLS | EXEC_TOOLS else ALLOW
+        return DENY if mutates else ALLOW
     # workspace-write: every mutation needs a human in the loop; reads are free.
-    return ASK if tool_name in WRITE_TOOLS | EXEC_TOOLS else ALLOW
+    return ASK if mutates else ALLOW

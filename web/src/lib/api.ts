@@ -70,6 +70,21 @@ export interface ProviderProbe {
   error?: string
 }
 
+export type ToolPolicy = 'default' | 'ask' | 'disabled'
+export interface BuiltinTool {
+  name: string
+  title: string
+  description: string
+  category: string
+  policy: ToolPolicy
+  available: boolean
+}
+export interface ToolSettings {
+  tools: BuiltinTool[]
+  search_api_key_set: boolean
+  search_key_locked: boolean
+}
+
 export interface ModelSyncResult {
   models: string[]
   error?: string
@@ -199,6 +214,9 @@ export interface LogsResponse {
 }
 
 export const api = {
+  tools: () => request<ToolSettings>('/api/tools'),
+  saveTools: (policies: Record<string, ToolPolicy>, search_api_key?: string) =>
+    request<ToolSettings>('/api/tools', { method: 'POST', body: JSON.stringify({ policies, search_api_key }) }),
   login: (username: string, password: string) =>
     request<{ username: string }>('/api/login', {
       method: 'POST',

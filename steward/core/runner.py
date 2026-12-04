@@ -33,7 +33,7 @@ from steward.providers.base import Provider
 from steward.providers.openai_compat import stream_chat
 from steward.session.store import SessionStore
 from steward.tools import execute, schemas
-from steward.tools.base import ToolContext
+from steward.tools.base import REGISTRY, ToolContext, available, validate_arguments
 
 EventSink: TypeAlias = Callable[[AgentEvent], None]
 Approver: TypeAlias = Callable[[str, dict[str, Any]], Awaitable[bool]]
@@ -51,6 +51,7 @@ class Runner:
         on_event: EventSink | None = None,
         approver: Approver | None = None,
         provider: Provider | None = None,
+        run_task: Callable[[str], str] | None = None,
     ) -> None:
         self.config = config
         self.store = store
@@ -60,6 +61,8 @@ class Runner:
         self._tool_ctx = ToolContext(
             workspace=config.workspace,
             max_output=config.max_tool_output,
+            config=config,
+            run_task=run_task,
         )
 
     def emit(self, event: AgentEvent) -> None:
@@ -85,7 +88,7 @@ class Runner:
 
         for step in range(1, self.config.max_steps + 1):
             messages = fit_messages(self.config, self.store, session_id)
-            tool_schemas: list[dict[str, Any]] = schemas()
+            tool_schemas: list[dict[str, Any]] = schemas(self.config)
             result = await self._provider(
                 self.config,
                 messages,
@@ -204,7 +207,15 @@ class Runner:
         )
 
     async def _authorize_and_execute(self, name: str, args: dict[str, Any]) -> str:
-        decision = decide(self.config.permission, name)
+        if not available(name, self.config):
+            return f"ERROR: tool {name} is unknown, disabled or not configured"
+        try:
+            validate_arguments(REGISTRY[name], args)
+        except ValueError as exc:
+            return f"ERROR: bad arguments for {name}: {exc}"
+        decision = decide(self.config.permission, name, args)
+        if decision != DENY and self.config.tool_policies.get(name) == "ask":
+            decision = ASK
 
         if decision == DENY:
             return (
@@ -212,12 +223,17 @@ class Runner:
                 f"{self.config.permission!r}"
             )
 
-        if decision == ASK and not self.config.auto_approve:
+        if decision == ASK and (not self.config.auto_approve or self.config.tool_policies.get(name) == "ask"):
             if self._approver is None:
                 return f"ERROR: approval required for {name} but no approver is attached"
             if not await self._approver(name, args):
                 return f"ERROR: the user denied this {name} call"
 
+        # Recheck after a pending approval: the user may have disabled the tool.
+        if not available(name, self.config):
+            return f"ERROR: tool {name} was disabled"
+        if decide(self.config.permission, name, args) == DENY:
+            return f"ERROR: tool {name} is denied in permission mode {self.config.permission!r}"
         return await execute(name, args, self._tool_ctx)
 
 
